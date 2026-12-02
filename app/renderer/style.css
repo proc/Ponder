@@ -4075,5 +4075,5 @@ body.ai-off #btn-ai, body.ai-off #ai-handle, body.ai-off #ai-panel, body.ai-off 
 .ec-settings .ec-preset[hidden] { display: none; }
 .ec-settings #ec-preset-label { flex: 1 1 8rem; max-width: 15rem; min-width: 0; }
 .ec-settings #ec-preset-text { flex: 1; min-width: 0; resize: vertical; font: inherit; font-size: 0.82rem; }
-.ec-settings .ec-preset-foot { gap: 0.5rem; }
+.ec-settings .ec-preset-foot { gap: 0.5rem; flex-wrap: wrap; }
 .ec-settings .ec-preset-foot button[hidden] { display: none; }

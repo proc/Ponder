@@ -469,6 +469,7 @@ function renderEcPreset(shown) {
   const text = $('#ec-preset-text');
   if (document.activeElement !== text && text.value !== s.text) text.value = s.text;
   $('#ec-preset-reset').hidden = !(s.builtin && s.edited);
+  $('#ec-preset-reset-all').hidden = ecEditedBuiltins().length === 0;
   $('#ec-preset-delete').hidden = !s.own;
   $('#ec-preset-note').textContent = s.own ? 'Your own personality' : s.edited ? 'Changed from the built-in one' : 'Built in';
 }
@@ -506,6 +507,32 @@ $('#ec-preset-reset').onclick = () => {
   $('#ec-preset-text').value = s.text;
   renderEngineChat();
 };
+// Every built-in preset put back as it was, once confirmed (the changes are
+// lost). The user's own presets are kept: they have no default to go back to.
+const ecEditedBuiltins = () => ECD.styleKeys().filter((k) => ECD.styleOf(k).builtin && ECD.styleOf(k).edited);
+async function ecResetAllPresets() {
+  const edited = ecEditedBuiltins();
+  if (!edited.length) return;
+  const own = ECD.styleKeys().filter((k) => ECD.styleOf(k).own).length;
+  const names = edited.map((k) => ECD.styleOf(k).label);
+  const list = names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  const ok = await confirmDialog(
+    `Put back ${edited.length === 1 ? 'the built-in personality' : `all ${edited.length} changed built-in personalities`} (${list}) as ${edited.length === 1 ? 'it was' : 'they were'}? Your changes to ${edited.length === 1 ? 'it' : 'them'} are lost. ${own ? `Your own personalit${own === 1 ? 'y is' : `ies (${own}) are`} kept.` : ''}`.trim(),
+    'Reset all',
+  );
+  if (!ok) return;
+  ec.presets = ECD.setPresets(Object.fromEntries(Object.entries(ec.presets).filter(([k]) => ECD.styleOf(k)?.own)));
+  saveEngineChat();
+  ecFillStyles();
+  // The preset open, if built-in, shown as built, even in a box being typed in.
+  const s = ec.presetEdit && ECD.styleOf(ec.presetEdit);
+  if (s?.builtin) {
+    $('#ec-preset-label').value = s.label;
+    $('#ec-preset-text').value = s.text;
+  }
+  renderEngineChat();
+}
+$('#ec-preset-reset-all').onclick = ecResetAllPresets;
 $('#ec-preset-delete').onclick = () => {
   const key = ec.presetEdit;
   const rest = { ...ec.presets };

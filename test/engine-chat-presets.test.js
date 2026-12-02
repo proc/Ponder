@@ -123,6 +123,9 @@ function load(saved = {}) {
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
     document: anything(), $: (sel) => (nodes[sel] ??= anything()), el: () => anything(),
     errorText: (e) => String(e?.message ?? e),
+    // The confirmation asked: recorded, and answered with ctx.answer (yes at first).
+    confirms: [], answer: true,
+    confirmDialog: async (text, ok) => { ctx.confirms.push({ text, ok }); return ctx.answer; },
     setTimeout: (f) => setImmediate(f), clearTimeout: () => {},
     api: {
       ai: { chat: async (id, messages) => { asked.push(messages); return { text: 'Hello there.' }; }, chatCancel: async () => {} },
@@ -209,4 +212,53 @@ test('editor: no edit for Random or a personality written for one engine', () =>
   assert.equal(nodes['#ec-preset'].hidden, true);
   const custom = load({ style: 'custom', custom: 'a goose' });
   assert.equal(custom.nodes['#ec-style-edit'].hidden, true);
+});
+
+test('editor: Reset all presets puts back every built-in one once confirmed, keeps your own, and engines talk as built', async () => {
+  const saved = {
+    style: 'pirate',
+    presets: {
+      pirate: { label: 'Parrot pirate', text: 'a pirate who only talks about parrots' },
+      zen: { text: 'a monk who counts breaths' },
+      'my-gob1': { label: 'Goblin', text: 'a cheerful goblin' },
+    },
+    personas: { '/e/sf': { name: 'Monk', style: 'zen', custom: '' }, '/e/gob': { name: 'Grub', style: 'my-gob1', custom: '' } },
+  };
+  const { ctx, nodes, asked, saved: kept } = load(saved);
+  nodes['#ec-style-edit'].onclick();
+  assert.equal(nodes['#ec-preset-reset-all'].hidden, false, 'offered while a built-in one is changed');
+  // Asked first; said no: nothing changes.
+  ctx.answer = false;
+  await nodes['#ec-preset-reset-all'].onclick();
+  assert.equal(ctx.confirms.length, 1);
+  assert.match(ctx.confirms[0].text, /all 2 changed built-in personalities \(Parrot pirate and Zen\)/);
+  assert.match(ctx.confirms[0].text, /changes to them are lost/);
+  assert.match(ctx.confirms[0].text, /Your own personality is kept/);
+  assert.equal(ctx.confirms[0].ok, 'Reset all');
+  assert.equal(d.styleOf('pirate').label, 'Parrot pirate');
+  // Yes: the built-in ones as built, your own kept.
+  ctx.answer = true;
+  await nodes['#ec-preset-reset-all'].onclick();
+  assert.deepEqual(kept().presets, { 'my-gob1': { label: 'Goblin', text: 'a cheerful goblin' } });
+  assert.equal(d.styleOf('pirate').text, d.STYLES.pirate.text);
+  assert.equal(d.styleOf('zen').edited, false);
+  assert.equal(nodes['#ec-preset-text'].value, d.STYLES.pirate.text, 'the open one shown as built');
+  assert.equal(nodes['#ec-preset-label'].value, 'Pirate');
+  assert.equal(nodes['#ec-preset-reset-all'].hidden, true, 'nothing left to reset');
+  assert.equal(kept().personas['/e/sf'].style, 'zen');
+  assert.equal(kept().personas['/e/gob'].style, 'my-gob1');
+  // An engine with a reset preset talks as built; one with your own, as yours.
+  ctx.engineChatBotMove({ ...MOVE, enginePath: '/e/sf' });
+  await settle();
+  assert.match(asked.at(-1)[0].content, new RegExp(d.STYLES.zen.text));
+  ctx.engineChatBotMove({ ...MOVE, gameId: 'other', enginePath: '/e/gob' });
+  await settle();
+  assert.match(asked.at(-1)[0].content, /a cheerful goblin/);
+});
+
+test('editor: Reset all presets with only one changed, and none of your own: said so', async () => {
+  const { ctx, nodes } = load({ style: 'cat', presets: { cat: { text: 'a dog, actually' } } });
+  nodes['#ec-style-edit'].onclick();
+  await nodes['#ec-preset-reset-all'].onclick();
+  assert.equal(ctx.confirms[0].text, 'Put back the built-in personality (Cat) as it was? Your changes to it are lost.');
 });

@@ -251,7 +251,11 @@ It is asked not to give that line away, and not to give advice.
   talks the new way, the preview too. Changes are saved as you type, with
   engine chat's settings.
   - A changed built-in personality is marked "(edited)" in the list.
-    **Reset to default** puts back its own name and words.
+    **Reset to default** puts back its own name and words. **Reset all
+    presets**, shown while any built-in personality is changed, puts every
+    one of them back. It asks first, since the changes are lost. Your own
+    personalities are kept, and engines with a built-in one talk as it was
+    built again.
   - **+** makes a personality of your own, starting from the one shown. Yours
     are listed after the built-in ones, and **Random** draws from them too.
   - Built-in personalities can't be deleted, but yours can. An engine that
