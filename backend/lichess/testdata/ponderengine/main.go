@@ -101,6 +101,8 @@ func main() {
 			}
 			time.Sleep(30 * time.Millisecond)
 			if best, ok := first(pos); ok {
+				// How far it went, as engines report it between their lines.
+				say("info depth 3 seldepth 7 nodes 5000 nps 250000 time 20")
 				say("info depth 1 score cp " + score + wdl + " nodes 1 pv " + best.UCI())
 			}
 			say(answer(pos))

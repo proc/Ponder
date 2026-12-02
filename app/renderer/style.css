@@ -4054,3 +4054,7 @@ body.ai-off #btn-ai, body.ai-off #ai-handle, body.ai-off #ai-panel, body.ai-off 
 .games-sel-settings select { font-size: 0.82rem; }
 /* The Games tab's Computer analysis… while its bar is open. */
 #pane-games #games-analyse[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+.ec-settings .ec-for { display: inline-flex; gap: 0.35rem; align-items: center; min-width: 0; flex: 0 1 auto; }
+.ec-settings #ec-for { min-width: 0; max-width: 13rem; }
+.ec-settings #ec-for-reset { flex: none; padding: 0.2rem 0.5rem; }

@@ -125,7 +125,7 @@ The same rules accept the opponent's offers. Defaults: on, 0, 10 moves, 10 piece
 
 ## Hello and goodbye
 
-Your engine greets its opponent and spectators when a game starts and says goodbye when it ends. **Settings → Lichess → Chat messages** sets the four messages (`{me}` and `{opponent}` are replaced); an empty message is not sent, and **Say nothing** turns them all off. There is no hello in a game already under way and no goodbye after an abort.
+Your engine greets its opponent and spectators when a game starts and says goodbye when it ends. **Settings → Lichess → Chat messages** sets the four messages (`{me}` and `{opponent}` are replaced); an empty message is not sent, and **Say nothing** turns them all off. There is no hello in a game already under way and no goodbye after an abort. With **Engine chat** on (AI panel, Commentary view), the AI greets the opponent in character in place of the hello messages, and the engine falls back on them if the AI can't write a greeting; see [Engine chat](ai.md#engine-chat).
 
 Each engine can have its own messages: pick it under **Messages of** (it starts on the bot's engine) and change one. An engine without its own says those of **Every engine**; **Use the messages for every engine** takes an engine's own away. A game keeps the messages of the engine playing it, even after you choose another engine for the bot.
 

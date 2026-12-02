@@ -225,7 +225,7 @@ only for games your engine plays: a game you play yourself against an engine
 on this computer has no engine chat. The AI
 model set in Settings → AI writes each message. It is told what the engine
 itself thinks: the opponent's last move, the position (FEN), the engine's
-evaluation and search depth, the move it is playing, and the line it expects.
+evaluation and search figures, the move it is playing, and the line it expects.
 It is asked not to give that line away, and not to give advice.
 
 - **Answer every** sets how often it speaks: every move, or every 2, 3, 5 or
@@ -235,7 +235,9 @@ It is asked not to give that line away, and not to give advice.
 - **Personality** is how it talks: Friendly (at first), Cocky, Gentleman,
   Grumpy, Coach, Pirate, Robot, Zen, Bard, Sportscaster, Detective, Wizard,
   Cowboy, Knight, Mad scientist, Villain, Butler, Surfer, Philosopher, Cat,
-  Haiku poet, Streamer or Shy. **Random** picks one of these again for
+  Haiku poet, Streamer, Shy, Calculating machine (quotes its search figures
+  and chances most of the time), Grandmaster mentor (explains the ideas
+  behind the moves), Punster or Stoic (terse, and quieter than the rest). **Random** picks one of these again for
   each message, so the engine's mood changes as the game goes. **Your own…** opens a box to
   describe it yourself, up to 400 characters ("a sleepy cat who naps between
   moves and hates trading queens"). Whatever the personality, the engine is
@@ -244,6 +246,18 @@ It is asked not to give that line away, and not to give advice.
   answers and in the last message of the game. An older **Character**
   setting carries over: a name stays the name, and a longer description
   becomes your own personality.
+- **Personality of** lets each engine have its own name and personality.
+  Choose an engine from the list and change its name or personality; an
+  engine without its own uses those set for **Every engine**, and is marked
+  "(its own)" once it has its own. The ↺ button beside the list takes an
+  engine's own away again. Nothing changes for an engine
+  until you give it its own.
+- **Chattiness** (Quiet, Normal at first, Chatty) sets how often the
+  engine speaks up about what happens in the game (see below). A Stoic or
+  Shy engine is a step quieter, and a Cocky one, a Streamer or a
+  Sportscaster a step chattier. The personality changes only how it talks
+  and how often: never the facts it is given, the length limits or the
+  politeness rules.
 - **Your engine on Lichess:** the message is posted in both rooms of the
   game's chat: the players' room, for its opponent, and the spectators'
   room, for the people watching. If Lichess refuses it in one room, it is
@@ -268,6 +282,50 @@ It is asked not to give that line away, and not to give advice.
   that both answer can't talk forever. Answers keep to the same limits as
   the messages after moves. If one would come too soon, it waits, and goes
   out answering the latest thing said.
+- **It reacts to the game like a player.** After each of its moves, the
+  engine compares its evaluation with the one at its previous move and
+  looks at what changed. It uses the same measure as the computer analysis:
+  its winning chances from its own side.
+  - **Always gets a word, at once:** a blunder by its opponent (a gain of
+    0.3 or more in winning chances, or a mate it can now force; the message
+    gives the move and how much it cost), a move of the opponent's that was
+    much stronger than it expected, finding a mate or seeing one against it,
+    its position turning winning or losing, a queen taken by either side, a
+    draw offer, and a position on the board for the third time.
+  - **Now and then, as chatty as it is set:** a mistake (0.2 or more), a
+    rook taken, the opponent leaving the opening book, the same position
+    coming up again, its win/draw/loss chances turning very drawish (70%
+    draw or more, only from the engine's own chances), and either clock
+    getting low (under a tenth of the starting time, or 20 seconds). On
+    Quiet it never mentions these, on Normal about half the time, and on
+    Chatty most of the time. After mentioning one, it lets the next few go.
+  - These come at once, whatever **Answer every** is set to. They still
+    keep to the time between messages below; if one is held back, the next
+    message carries it.
+  - **Its mood follows the game:** confident but gracious when winning,
+    tense when level, uneasy when worse, and gracious or defiant (as suits
+    its personality) when losing. When it is lost, it can say so honestly.
+  - **Its comments stick to the facts.** The AI is given the material
+    count, both clocks, the opening (and whether it is still in the book),
+    its figures and its chances. It is told never to make up numbers,
+    pieces or events, and to stay within Lichess chat rules: no taunting
+    and no abuse.
+  - **It doesn't repeat itself.** The AI is shown what the engine has
+    already said in the game and is asked not to repeat it and to vary its
+    wording.
+- **It talks about its own search, and whether the game looks drawn.** Each
+  message comes with the engine's figures for its move: the depth it
+  reached (and its deepest line), the nodes it searched for the move, its
+  speed in nodes a second, and how long it thought. When the engine reports
+  its win/draw/loss chances, these come too, from its own side, with what
+  they suggest. For example, a high draw share means the game looks drawish,
+  and a high win or loss share means it looks decisive. Ponder asks every
+  engine that offers it to report these chances (`UCI_ShowWDL`). The engine
+  brings them up now and then, not every time. Its messages take turns: one
+  about the moves only, one that also mentions its search, and one that also
+  says whether the game looks drawn or decisive. If the engine gives no
+  chances, it says nothing about a draw, and the turn for the outlook goes
+  to its search instead.
 
 The engine never waits for a message: one is asked for only after its move
 has been played. Messages are limited to one every 10 seconds in a game,
@@ -278,6 +336,19 @@ it waits, and goes out about the engine's latest move. So with **Answer
 every** set to every move, a fast game gets a message about every 10
 seconds rather than one at each move. Its first move answers nothing, so it
 says nothing then.
+
+**When the game starts**, the engine greets its opponent, in character,
+in both rooms of the game's chat, the way a player says hello before a
+game. The AI is given the game (rated or casual, the speed and the clock),
+the opponent's name, rating and title, and the engine's record against them
+when Lichess gives it in time, so it can mention a rematch or a first
+meeting. If the engine is Black and its opponent has already moved, it is
+told that move too. A greeting is short: a sentence or two. While engine
+chat is on, this greeting takes the place of the bot's **Hello** messages
+(Settings → Lichess → Chat messages), so the opponent isn't greeted twice.
+If the AI can't write it (no key, the endpoint down), the engine says its
+usual hello instead, and the setting says why. A game the engine joins
+already under way gets no greeting, as before.
 
 **When the game is over**, the engine sends one last message, in
 character. It says the game is over and how it ended: the result and the

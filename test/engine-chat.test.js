@@ -36,7 +36,8 @@ test('the prompt: in character, the opponent\'s move, the position, the engine\'
   assert.match(user.content, /The moves so far: 1\. e4 e5 2\. Nf3 Nc6/);
   assert.match(user.content, /Their last move: 2\.\.\. Nc6/);
   assert.ok(user.content.includes(`The position now (FEN): ${MOVE.fen}`));
-  assert.match(user.content, /Your evaluation, from your side: \+0\.45 pawns: you are a little better \(searched to depth 18\)/);
+  assert.match(user.content, /Your evaluation, from your side: \+0\.45 pawns: you are a little better\./);
+  assert.match(user.content, /Your search for this move: depth 18\./);
   assert.match(user.content, /The move you are playing now: Bc4/);
   assert.match(user.content, /The line you expect after it \(for you only: do not reveal it\): Nf6 d3 Bc5/);
   // A character of your own.
@@ -105,6 +106,7 @@ function load({ on = true, every = 1, persona = '', saved = null, reply = 'A bol
   const asked = [];
   const posted = [];
   const looked = [];
+  const told = []; // what the backend is told of engine chat (on or off)
   const store = { engineChat: JSON.stringify(saved ? { on, every, ...saved } : { on, every, persona }) };
   const ctx = {
     console, Date, Promise, JSON, Math, Map,
@@ -124,6 +126,7 @@ function load({ on = true, every = 1, persona = '', saved = null, reply = 'A bol
       },
       backend: async (cmd, args) => {
         if (cmd === 'lichessBotCrosstable') { looked.push(args); if (!crosstable) throw new Error('not connected'); return crosstable; }
+        if (cmd === 'lichessEngineChat') { told.push(args.on); return; }
         posted.push({ cmd, args }); if (postError) throw postError;
       },
     },
@@ -132,7 +135,7 @@ function load({ on = true, every = 1, persona = '', saved = null, reply = 'A bol
   ctx.engineChatData = d;
   vm.createContext(ctx);
   vm.runInContext(`${SRC}\n;globalThis.ec = ec;`, ctx);
-  return { ctx, asked, posted, looked };
+  return { ctx, asked, posted, looked, told };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -520,4 +523,248 @@ test('a game you play against an engine on this computer: no engine chat', async
   assert.equal(ctx.engineChatLocal, undefined);
   await settle();
   assert.equal(asked.length, 0);
+});
+
+
+// --- The engine's search and its outlook -------------------------------------
+const STATS = { ...MOVE, depth: 24, seldepth: 38, nodes: 41_200_000, nps: 2_060_000, timeMs: 20_000, wdl: [110, 820, 70] };
+
+test("the engine's search figures, in words", () => {
+  assert.equal(d.statsText(STATS), 'depth 24 (its deepest line reached 38), 41.2 million nodes for this move, 2.1 million nodes a second, 20 seconds of thought');
+  assert.equal(d.statsText({ depth: 1, nodes: 5000, timeMs: 20 }), 'depth 1, 5000 nodes for this move, 20 milliseconds of thought');
+  assert.equal(d.statsText({ timeMs: 2340 }), '2.3 seconds of thought');
+  assert.equal(d.statsText({}), '');
+});
+
+test('the outlook from its win/draw/loss chances, from its own side', () => {
+  assert.deepEqual(d.outlookOf(STATS), { win: 11, draw: 82, loss: 7, verdict: 'the game looks drawish' });
+  // Black: the chances come White's first.
+  assert.deepEqual(d.outlookOf({ side: 'black', wdl: [50, 150, 800] }), { win: 80, draw: 15, loss: 5, verdict: 'it looks decisive, in your favour' });
+  assert.equal(d.outlookOf({ side: 'white', wdl: [500, 100, 400] }).verdict, 'a draw looks unlikely: someone should win');
+  // No chances reported: none made up.
+  assert.equal(d.outlookOf(MOVE), null);
+});
+
+test('the prompt gives the figures and the chances, and asks for them only now and then', () => {
+  const user = (m) => d.messages(m, '')[1].content;
+  const u = user({ ...STATS, aside: 'outlook' });
+  assert.match(u, /Your search for this move: depth 24 \(its deepest line reached 38\), 41\.2 million nodes for this move, 2\.1 million nodes a second, 20 seconds of thought\./);
+  assert.match(u, /Your win\/draw\/loss chances, from your side: win 11%, draw 82%, loss 7%: the game looks drawish\./);
+  assert.match(u, /also say whether the game looks drawn or decisive/);
+  assert.match(user({ ...STATS, aside: 'stats' }), /also say something of your search/);
+  assert.match(user({ ...STATS, aside: '' }), /leave your search figures and your chances aside/);
+  // No chances: nothing about them, and no outlook asked for.
+  const none = user({ ...MOVE, aside: 'outlook' });
+  assert.doesNotMatch(none, /win\/draw\/loss chances, from your side/);
+  assert.doesNotMatch(none, /drawn or decisive to you/);
+  assert.match(d.messages(STATS, '')[0].content, /Without chances, say nothing about a draw/);
+});
+
+test('in turn: nothing extra, the search, the outlook; only what the engine gave', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => d.aside(n, STATS)), ['stats', 'outlook', '', 'stats', 'outlook', '']);
+  // No chances: the search instead, never the outlook.
+  assert.deepEqual([1, 2, 3].map((n) => d.aside(n, { ...STATS, wdl: undefined })), ['stats', 'stats', '']);
+  assert.deepEqual([1, 2, 3].map((n) => d.aside(n, {})), ['', '', '']);
+});
+
+test('Lichess: the first message brings in the search, the next the outlook, from the event the backend sends', async () => {
+  const { ctx, asked } = load();
+  ctx.ec.chatty = 'quiet'; // no word on the smaller events (drawish chances): the turns alone
+  ctx.engineChatBotMove(STATS);
+  await settled();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].messages[1].content, /Your search for this move: depth 24/);
+  assert.match(asked[0].messages[1].content, /also say something of your search/);
+  ctx.ec.games.get('bot:abcd1234').at = 0; // past the time between messages
+  ctx.ec.recent = [];
+  ctx.engineChatBotMove({ ...STATS, ply: 6 });
+  await settled();
+  assert.equal(asked.length, 2);
+  assert.match(asked[1].messages[1].content, /draw 82%/);
+  assert.match(asked[1].messages[1].content, /also say whether the game looks drawn or decisive/);
+});
+
+// --- Reacting to the game: blunders, swings, captures, the clock… ------------
+// Two of the engine's moves in a row (White, on Lichess): 3. Bc4 after
+// 2... Nc6, then its move after 3... Qh4??.
+const BEFORE = { ...MOVE, ply: 4, cp: 30, inBook: true, myMs: 170000, oppMs: 165000, initialMs: 180000 };
+const AFTER = {
+  ...MOVE, ply: 6, last: 'Qh4', move: 'Nxh4', cp: 420, inBook: false, opening: 'C44 King pawn game', myMs: 160000, oppMs: 150000, initialMs: 180000,
+  fen: 'r1b1kbnr/pppp1ppp/2n5/4p3/4P2q/5N2/PPPP1PPP/RNBQKB1R w KQkq - 3 4',
+};
+const kinds = (prev, m) => d.eventsOf(prev, m).map((e) => e.kind);
+
+test('an opponent blunder, by the analysis thresholds on the engine\'s winning chances', () => {
+  const ev = d.eventsOf(BEFORE, AFTER);
+  assert.equal(ev[0].kind, 'blunder');
+  assert.equal(ev[0].major, true);
+  assert.equal(ev[0].text, "Your opponent's last move, Qh4, was a blunder (your evaluation went from +0.3 to +4.2 pawns).");
+  // The queen it takes, and the book left behind.
+  assert.ok(kinds(BEFORE, AFTER).includes('youTake'));
+  assert.match(ev.find((e) => e.kind === 'outOfBook').text, /left the opening book \(King pawn game\)/);
+  // Not "turned winning" as well: the blunder says it.
+  assert.ok(!kinds(BEFORE, AFTER).includes('winning'));
+  // A mistake (0.2 to 0.3 in winning chances), not a blunder: a minor event.
+  const mistake = d.eventsOf({ ...BEFORE, cp: 0 }, { ...AFTER, cp: 120, move: 'Nc3', fen: BEFORE.fen });
+  assert.equal(mistake[0].kind, 'mistake');
+  assert.equal(mistake[0].major, false);
+  // Small changes: nothing.
+  assert.deepEqual(kinds({ ...BEFORE, cp: 30 }, { ...AFTER, cp: 60, move: 'Nc3', fen: BEFORE.fen, inBook: true, opening: '' }), []);
+  // A mate found by the blunder is said as such.
+  assert.match(d.eventsOf(BEFORE, { ...AFTER, isMate: true, mate: 3 })[0].text, /blunder: you now have mate in 3/);
+  // Not from moves that do not follow each other.
+  assert.ok(!kinds({ ...BEFORE, ply: 2 }, AFTER).includes('blunder'));
+});
+
+test('a strong move from the opponent, mate against the engine, crossing into winning or losing', () => {
+  assert.equal(d.eventsOf({ ...BEFORE, cp: 100 }, { ...AFTER, cp: -250, move: 'Nc3', fen: BEFORE.fen })[0].kind, 'surprise');
+  assert.ok(kinds({ ...BEFORE, cp: -50 }, { ...AFTER, cp: -60, isMate: true, mate: -4, move: 'Nc3', fen: BEFORE.fen }).includes('mated'));
+  // Black's side: the evaluation comes White's first.
+  const black = { side: 'black' };
+  // (+2 to +4.2 pawns: 0.36 to 0.64 in winning chances, past the line at 0.6.)
+  const turned = kinds({ ...BEFORE, ...black, cp: -200 }, { ...AFTER, ...black, cp: -420, move: 'Nc6', fen: BEFORE.fen });
+  assert.deepEqual(turned.slice(0, 2), ['mistake', 'winning']);
+});
+
+test('draw offers, repetitions, drawish chances, low clocks', () => {
+  assert.ok(kinds(BEFORE, { ...AFTER, drawOffered: true }).includes('drawOffer'));
+  assert.ok(!kinds({ ...BEFORE, drawOffered: true }, { ...AFTER, drawOffered: true }).includes('drawOffer'), 'said once');
+  const rep = d.eventsOf(BEFORE, { ...AFTER, repeated: 3 }).find((e) => e.kind === 'repetition');
+  assert.equal(rep.major, true);
+  assert.match(rep.text, /three times/);
+  // Drawish only from the engine's own chances; none given, nothing said.
+  assert.ok(kinds({ ...BEFORE, wdl: [100, 500, 400] }, { ...AFTER, wdl: [100, 800, 100] }).includes('drawish'));
+  assert.ok(!kinds(BEFORE, AFTER).includes('drawish'));
+  // Under a tenth of the starting time (or 20 s), said when it first happens.
+  assert.match(d.eventsOf(BEFORE, { ...AFTER, oppMs: 15000 }).find((e) => e.kind === 'theirClock').text, /0:15 left/);
+  assert.ok(kinds(BEFORE, { ...AFTER, myMs: 12000 }).includes('myClock'));
+  assert.ok(!kinds({ ...BEFORE, myMs: 14000 }, { ...AFTER, myMs: 12000 }).includes('myClock'));
+});
+
+test('mood and material from the engine\'s side', () => {
+  assert.match(d.moodOf(AFTER), /^You are winning: confident, but gracious/);
+  assert.match(d.moodOf({ ...AFTER, cp: 10 }), /level: the mood is tense/);
+  assert.match(d.moodOf({ ...AFTER, cp: -400 }), /losing: be gracious, or defiant/);
+  assert.match(d.moodOf({ ...AFTER, isMate: true, mate: -2 }), /lost: you may say so honestly/);
+  assert.equal(d.materialText('4k3/8/8/8/8/8/8/3QK3 w - - 0 1', 'white'), 'you are up a queen');
+  assert.equal(d.materialText('4k3/8/8/8/8/8/8/3QK3 w - - 0 1', 'black'), 'you are down a queen');
+  assert.equal(d.materialText(MOVE.fen, 'white'), 'material is even');
+});
+
+test('chattiness: the big things always, the others now and then, with the personality adding to it', () => {
+  const ev = d.eventsOf(BEFORE, { ...AFTER, oppMs: 15000 });
+  const major = ev.filter((e) => e.major).map((e) => e.kind);
+  // Quiet: only what matters.
+  assert.deepEqual(d.reactTo(ev, 0, { rand: () => 0 }).map((e) => e.kind), major.slice(0, 2));
+  // Chatty, nothing major: a minor one, unless it just spoke of one.
+  const minor = d.eventsOf(BEFORE, { ...AFTER, cp: 40, move: 'Nc3', fen: BEFORE.fen, oppMs: 15000 });
+  assert.equal(d.reactTo(minor, 2, { rand: () => 0.5, cooldown: 1 }).length, 1);
+  assert.equal(d.reactTo(minor, 2, { rand: () => 0.5, cooldown: 0 }).length, 0);
+  assert.equal(d.reactTo(minor, 1, { rand: () => 0.9, cooldown: 5 }).length, 0, 'normal: now and then');
+  assert.equal(d.reactTo(minor, 0, { rand: () => 0, cooldown: 99 }).length, 0, 'quiet: never');
+  // A stoic is quieter, a streamer chattier.
+  assert.equal(d.chattinessOf('normal', { style: 'stoic' }), 0);
+  assert.equal(d.chattinessOf('normal', { style: 'hype' }), 2);
+  assert.equal(d.chattinessOf('chatty', { style: 'friendly' }), 2);
+  // A calculating machine quotes its figures most times, a stoic seldom.
+  assert.equal(d.statsHabit({ style: 'machine' }), 'often');
+  assert.deepEqual([1, 2, 3].map((n) => d.aside(n, STATS, 'often')), ['stats', 'stats', 'outlook']);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => d.aside(n, STATS, 'rare')), ['', 'stats', '', '', 'outlook', '']);
+});
+
+test('the prompt: what happened, the mood, material, clocks, the opening and what it said before', () => {
+  const ev = d.reactTo(d.eventsOf(BEFORE, AFTER), 1, { rand: () => 1 });
+  const u = d.messages({ ...AFTER, events: ev, said: ['Bold knight, Alice!'] }, { style: 'machine' })[1].content;
+  assert.match(u, /What just happened, to react to in this message, first of all:\n- Your opponent's last move, Qh4, was a blunder/);
+  assert.match(u, /Material: material is even\./);
+  assert.match(u, /Clocks: you 2:40, your opponent 2:30\./);
+  assert.match(u, /Opening: King pawn game\./);
+  assert.match(u, /Your mood: You are winning/);
+  assert.match(u, /do not repeat it; vary your wording\):\n- Bold knight, Alice!/);
+  const sys = d.messages(AFTER, { style: 'machine' })[0].content;
+  assert.match(sys, /Never make up numbers, pieces or events/);
+  assert.match(sys, /no taunting, no abuse/);
+  assert.match(sys, /cold, calculating chess machine/);
+});
+
+test('Lichess: a blunder gets a word at once, even with "Answer every" at 8 moves', async () => {
+  const { ctx, asked, posted } = load({ every: 8 });
+  ctx.engineChatBotMove(BEFORE);
+  await settled();
+  assert.equal(asked.length, 0, 'an ordinary move: not yet');
+  ctx.engineChatBotMove(AFTER);
+  await settled();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].messages[1].content, /Qh4, was a blunder/);
+  assert.equal(posted[0].cmd, 'lichessBotRemark'); // to players and spectators
+});
+
+test('an engine\'s own personality is used for its games, every engine\'s for the others', async () => {
+  const { ctx, asked } = load();
+  ctx.ec.personas['/engines/stockfish'] = { name: 'Fishy', style: 'punster', custom: '' };
+  ctx.engineChatBotMove({ ...MOVE, enginePath: '/engines/stockfish' });
+  await settled();
+  assert.match(asked[0].messages[0].content, /^You are Fishy, a chess engine/);
+  assert.match(asked[0].messages[0].content, /cannot resist a pun/);
+  ctx.engineChatBotMove({ ...MOVE, gameId: 'other123', enginePath: '/engines/other' });
+  await settled();
+  assert.match(asked[1].messages[0].content, /^You are Stockfish 17, a chess engine/);
+});
+
+
+// --- The greeting when a game starts -----------------------------------------
+const START = {
+  gameId: 'abcd1234', me: 'PonderBot', engine: 'Stockfish 17', enginePath: '/engines/stockfish', opponent: 'Alice', opponentRating: 1650,
+  side: 'black', rated: true, speed: 'blitz', initial: 180, increment: 2,
+  startFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: ['e4'],
+};
+
+test('the greeting prompt: in character, the game and the clock, a first move already played, kept short', () => {
+  const [system, user] = d.greetMessages({ ...START, lichess: true }, { name: 'Captain', style: 'pirate', custom: '' });
+  assert.match(system.content, /^You are Captain, a chess engine about to play Black against Alice on Lichess\./);
+  assert.match(system.content, /greet your opponent in the game chat, in character/);
+  assert.match(system.content, /jolly pirate captain/);
+  assert.match(system.content, /no taunting, no abuse/);
+  assert.match(system.content, /aim for about 80 to 160 characters/);
+  assert.match(user.content, /^Rated blitz game on Lichess, 3 minutes each, plus 2 seconds a move\. You are Captain, playing Black\. Your opponent: Alice, rated 1650\./);
+  assert.match(user.content, /They have already played their first move: 1\. e4/);
+  assert.doesNotMatch(user.content, /set position/);
+  // From a set position: said.
+  assert.match(d.greetMessages({ ...START, startFen: '8/8/8/8/8/8/8/K6k w - - 0 1', moves: [] })[1].content, /starts from a set position \(FEN\): 8\/8/);
+});
+
+test('engine chat tells the backend whether it greets: on at the start, off when turned off', async () => {
+  const { told } = load();
+  await settle();
+  assert.deepEqual(told, [true]);
+  const off = load({ on: false });
+  await settle();
+  assert.deepEqual(off.told, [false]);
+});
+
+test('Lichess: a game begins, the AI greets in both rooms with its record against the opponent', async () => {
+  const crosstable = { users: { ponderbot: 3, alice: 1 }, nbGames: 4 };
+  const { ctx, asked, posted } = load({ reply: 'Ahoy, Alice! A rematch: may the best engine win.', crosstable });
+  ctx.engineChatGameStart(START);
+  for (let i = 0; i < 30 && !posted.some((p) => p.cmd === 'lichessBotRemark'); i++) await settle();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].channel, 'engine-greet:bot:abcd1234');
+  assert.match(asked[0].messages[1].content, /3–1|3-1|4 games/);
+  const remark = posted.find((p) => p.cmd === 'lichessBotRemark');
+  assert.equal(remark.args.id, 'abcd1234');
+  assert.equal(remark.args.text, 'Ahoy, Alice! A rematch: may the best engine win.');
+  assert.ok(!posted.some((p) => p.cmd === 'lichessBotHello'), 'no hello as well');
+  // Once a game.
+  ctx.engineChatGameStart(START);
+  await settled();
+  assert.equal(asked.length, 1);
+});
+
+test('the AI cannot greet: the usual hello after all, and the setting says why', async () => {
+  const { ctx, posted } = load({ reply: new Error('No API key for OpenAI') });
+  ctx.engineChatGameStart(START);
+  for (let i = 0; i < 30 && !posted.some((p) => p.cmd === 'lichessBotHello'); i++) await settle();
+  assert.equal(posted.find((p) => p.cmd === 'lichessBotHello')?.args.id, 'abcd1234');
+  assert.ok(!posted.some((p) => p.cmd === 'lichessBotRemark'));
+  assert.match(ctx.ec.note, /did not write the engine’s greeting, so it said its usual hello: No API key/);
 });

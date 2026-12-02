@@ -345,20 +345,57 @@ func (g Greeting) lines(hello bool, me, opponent string) []chatSend {
 
 // sayHello greets once, in a game the engine plays that is only starting
 // (like lichess-bot: not when joining a game already under way).
+// With the AI greeting on (SetAIGreeting), the app is told the game has
+// started instead, and the AI greets; Hello says these messages after all
+// should it fail.
 func (r *runner) sayHello() {
 	b := r.b
 	b.mu.Lock()
 	var lines []chatSend
+	var start *BotGameStart
 	if r.started && !r.greeted {
 		r.greeted = true
 		if r.play && !r.finished && len(r.moves) < 2 {
-			lines = r.greeting.lines(true, b.meLocked(), r.opponent().DisplayName())
+			if b.aiGreeting {
+				s := r.gameStartLocked()
+				start = &s
+			} else {
+				lines = r.greeting.lines(true, b.meLocked(), r.opponent().DisplayName())
+			}
 		}
 	}
 	b.mu.Unlock()
+	if start != nil && b.hooks.Emit != nil {
+		b.hooks.Emit("lichessBotGameStart", *start)
+	}
 	if len(lines) > 0 {
 		go r.send(lines)
 	}
+}
+
+// SetAIGreeting turns the AI's greeting on or off (engine chat): on, the
+// hello messages wait for Hello.
+func (b *Bot) SetAIGreeting(on bool) {
+	b.mu.Lock()
+	b.aiGreeting = on
+	b.mu.Unlock()
+}
+
+// Hello says the engine's hello messages in one of its games: what the AI
+// greeting falls back on when it could not be written.
+func (b *Bot) Hello(id string) error {
+	b.mu.Lock()
+	r := b.games[id]
+	var lines []chatSend
+	if r != nil && r.play && !r.finished {
+		lines = r.greeting.lines(true, b.meLocked(), r.opponent().DisplayName())
+	}
+	b.mu.Unlock()
+	if r == nil {
+		return errors.New("no such game")
+	}
+	r.send(lines)
+	return nil
 }
 
 func (r *runner) send(lines []chatSend) {

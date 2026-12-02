@@ -1472,6 +1472,22 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			return nil, err
 		}
 		return bot.Crosstable(a.Opponent)
+	case "lichessEngineChat":
+		// Engine chat is on or off: on, the AI greets in the engine's games,
+		// in place of the hello messages.
+		var a struct{ On bool }
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		bot.SetAIGreeting(a.On)
+		return nil, nil
+	case "lichessBotHello":
+		// The hello messages after all: the AI greeting could not be written.
+		var a struct{ ID string }
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		return nil, bot.Hello(a.ID)
 	case "lichessBotRemark":
 		// The engine's chat message in one of its games, to its opponent
 		// and to the spectators.

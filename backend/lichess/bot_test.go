@@ -48,6 +48,7 @@ type harness struct {
 	// Every random-bot run status emitted, in order.
 	seeks []SeekStatus
 	// Every lichessBotMove event, and how many moves Lichess had then.
+	gameStarts       []BotGameStart // every lichessBotGameStart event
 	botMoves         []BotMove
 	gameEnds         []BotGameEnd
 	botMovesOnServer []int
@@ -71,6 +72,8 @@ func newHarness(t *testing.T, policy Policy) *harness {
 			case "engineInfo":
 				h.infos++
 				h.engineInfos = append(h.engineInfos, data.(game.EngineInfo))
+			case "lichessBotGameStart":
+				h.gameStarts = append(h.gameStarts, data.(BotGameStart))
 			case "lichessBotMove":
 				m := data.(BotMove)
 				moves, _, _, _ := h.fake.Game(m.GameID)

@@ -311,3 +311,60 @@ func TestBotCrosstable(t *testing.T) {
 		t.Fatal("no opponent, yet asked")
 	}
 }
+
+// With the AI greeting on (engine chat), the hello messages are not sent
+// when a game starts: the app is told the game has begun, and greets in
+// their place. Hello sends them after all, as the AI's fallback.
+func TestBotAIGreeting(t *testing.T) {
+	h := newHarness(t, Policy{Casual: true, Humans: true, MaxGames: 1})
+	h.cfg.Greeting = Greeting{Hello: "Hi {opponent}!", HelloSpectators: "Hi all!"}
+	h.connect()
+	h.bot.SetAIGreeting(true)
+	if err := h.bot.SetAutoAccept(true); err != nil {
+		t.Fatal(err)
+	}
+	id := h.fake.Challenge("Alice", false, false, 180, 2, "white", "standard") // the engine is Black
+	var start BotGameStart
+	for deadline := time.Now().Add(5 * time.Second); start.GameID == ""; {
+		h.mu.Lock()
+		if len(h.gameStarts) > 0 {
+			start = h.gameStarts[0]
+		}
+		h.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("no lichessBotGameStart event")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if start.GameID != id || start.Opponent != "Alice" || start.Side != "black" || start.Rated || start.Initial != 180 || start.Increment != 2 || start.Engine == "" || start.EnginePath == "" || len(start.Moves) > 1 {
+		t.Errorf("game start: %+v", start)
+	}
+	mine := func() []string {
+		var out []string
+		v, _ := h.bot.Chat(id)
+		for _, l := range v.Lines {
+			if l.Mine {
+				out = append(out, l.Room+": "+l.Text)
+			}
+		}
+		return out
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := mine(); len(got) != 0 {
+		t.Fatalf("the hello was sent with the AI greeting on: %q", got)
+	}
+	// The AI could not write one: the hello after all.
+	if err := h.bot.Hello(id); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for strings.Join(mine(), "|") != "player: Hi Alice!|spectator: Hi all!" {
+		if time.Now().After(deadline) {
+			t.Fatalf("after Hello: %q", mine())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := h.bot.Hello("nosuchgame"); err == nil {
+		t.Error("Hello took a game that does not exist")
+	}
+}

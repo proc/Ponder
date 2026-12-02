@@ -175,6 +175,10 @@ const finishedKept = 20
 
 type Bot struct {
 	mu sync.Mutex
+	// aiGreeting: the app greets in the engine's games itself (engine chat,
+	// written by the AI): the hello messages are not sent, a
+	// "lichessBotGameStart" event goes to the app instead.
+	aiGreeting bool
 	// Lichess refused a challenge for too many requests: the random-bot
 	// challenger sends none before holdUntil (for the account holdFor),
 	// however often it is stopped and started. holdBackoff is the next wait
@@ -1206,6 +1210,10 @@ type runner struct {
 	// answered with a bestmove nobody asked for.
 	discard int
 	chat    chatLog
+	// The latest counts of the engine's search (depth, nodes, speed, time),
+	// and the move number they are for.
+	searchStats    uci.Info
+	searchStatsPly int
 	// The engine's score (its own side's, centipawns) for each move it
 	// chose, and what the tablebase was asked and said, by move number.
 	scores  []int
@@ -1788,6 +1796,11 @@ func (r *runner) onInfo(in uci.Info) {
 		b.mu.Unlock()
 		return
 	}
+	// The search's counts as they grow, lines or not: what the engine's
+	// chat says of its effort (depth, nodes, speed, time).
+	if !pondering && (in.Nodes > 0 || in.Depth > 0) {
+		r.searchStats, r.searchStatsPly = mergeStats(r.searchStats, in, r.searchStatsPly == n), n
+	}
 	line := len(in.PV) > 0
 	switch {
 	case line && pondering:
@@ -1873,7 +1886,7 @@ func (r *runner) lineLocked(in uci.Info, pos chess.Position) game.EngineInfo {
 	out := game.EngineInfo{
 		Side:  r.side(),
 		Depth: in.Depth, HasEval: in.HasScore, CP: in.ScoreCP, IsMate: in.IsMate, Mate: in.Mate,
-		Nodes: in.Nodes, NPS: in.NPS, Ply: len(r.moves),
+		Nodes: in.Nodes, NPS: in.NPS, Ply: len(r.moves), SelDepth: in.SelDepth, TimeMs: in.TimeMs,
 	}
 	out.SetHash(in)
 	if r.color == chess.Black {

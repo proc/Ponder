@@ -1,12 +1,14 @@
 # Ponder
 
+[![CI](https://github.com/proc/Ponder/actions/workflows/ci.yml/badge.svg)](https://github.com/proc/Ponder/actions/workflows/ci.yml)
+
 A desktop chess GUI for UCI engines. The window is Electron; the chess
 rules, clocks and engine processes live in a Go backend that Electron
 starts as a child process.
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 18+ and [Go](https://go.dev/dl/) 1.21+.
+You need [Node.js](https://nodejs.org) 22.12+ and [Go](https://go.dev/dl/) 1.27+.
 
 ```sh
 npm install

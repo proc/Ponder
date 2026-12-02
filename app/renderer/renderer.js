@@ -2914,6 +2914,8 @@ api.onEvent((event, data) => {
     window.lichessAccountStatus?.(data);
   } else if (event === 'lichessBotMove') {
     window.engineChatBotMove?.(data); // your engine's move on Lichess: its chat message, if due
+  } else if (event === 'lichessBotGameStart') {
+    window.engineChatGameStart?.(data); // your engine's game on Lichess has begun: the AI greets
   } else if (event === 'lichessBotGameEnd') {
     window.engineChatGameEnd?.(data); // your engine's game on Lichess is over: its last chat message
   } else if (event === 'lichessChat') {

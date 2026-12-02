@@ -58,6 +58,18 @@ async function main() {
     process.exit(1);
   }
 
+  // Signing for handing the app to others, only when its settings are in the
+  // environment (CI sets them from secrets; see docs/development.md). Without
+  // them macOS bundles are signed ad hoc below and Windows ones not at all.
+  const env = process.env;
+  const macIdentity = platform === 'darwin' && process.platform === 'darwin' && env.PONDER_MAC_SIGN_IDENTITY;
+  const notarize = macIdentity && env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER
+    && { appleApiKey: env.APPLE_API_KEY, appleApiKeyId: env.APPLE_API_KEY_ID, appleApiIssuer: env.APPLE_API_ISSUER };
+  const winSign = platform === 'win32' && process.platform === 'win32' && env.PONDER_WIN_CERT_FILE
+    && { certificateFile: env.PONDER_WIN_CERT_FILE, certificatePassword: env.PONDER_WIN_CERT_PASSWORD };
+  if (macIdentity) console.log('signing with', macIdentity, notarize ? 'and notarizing' : '(not notarizing)');
+  if (winSign) console.log('signing with', path.basename(winSign.certificateFile));
+
   // Only the app itself goes into the bundle; the backend and the piece
   // sets sit beside it in Resources, where main.js looks for them.
   const keep = (file) => file === '' || file === '/package.json' || file === '/app' || file.startsWith('/app/');
@@ -78,6 +90,10 @@ async function main() {
     prune: false,
     ignore: (file) => !keep(file) || file.endsWith('.DS_Store'),
     extraResource: [bin, path.join(root, 'svg')],
+    // osx-sign's default entitlements include the microphone (voice commands).
+    ...(macIdentity && { osxSign: { identity: macIdentity } }),
+    ...(notarize && { osxNotarize: notarize }),
+    ...(winSign && { windowsSign: winSign }),
   });
   fs.rmSync(stage, { recursive: true, force: true });
   for (const junk of ['svg/.DS_Store']) {
@@ -85,7 +101,7 @@ async function main() {
       fs.rmSync(path.join(res, junk), { force: true });
     }
   }
-  if (platform === 'darwin' && process.platform === 'darwin') {
+  if (platform === 'darwin' && process.platform === 'darwin' && !macIdentity) {
     // Sign the finished bundle for this computer (ad hoc: no developer
     // identity). Without it macOS finds the bundle changed since Electron
     // was signed. To hand the app to others, sign and notarize it instead.

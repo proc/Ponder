@@ -2,7 +2,7 @@
 
 ## Build and run
 
-You need [Node.js](https://nodejs.org) 18+ and [Go](https://go.dev/dl/) 1.21+.
+You need [Node.js](https://nodejs.org) 22.12+ and [Go](https://go.dev/dl/) 1.27+.
 
 ```sh
 npm install
@@ -36,6 +36,44 @@ for the system it is made on unless `--platform=` names another (`win32`,
   `scripts/make-icons.sh` (needs librsvg and ImageMagick).
 
 Settings, engines and the game database stay where they were.
+
+## CI
+
+GitHub Actions runs two workflows from `.github/workflows/`:
+
+- **CI** (`ci.yml`), on every push and pull request: `go vet` (also for
+  Windows and macOS), `go test ./...`, `npm ci`, `npm run build:backend`
+  and `node --test test/`. It uses the Go version in `backend/go.mod` and
+  Node 24 (the Electron packages need 22.12+).
+- **Package** (`package.yml`), on a `v*` tag or when run by hand from the
+  Actions tab: `npm run package -- --zip` for macOS (arm64 and x64),
+  Windows x64 and Linux x64. Each zip is kept as an artifact of the run for
+  14 days. On a tag they're also attached to a **draft** release for that
+  tag. Nothing is published: publish the draft yourself on GitHub. A
+  release that's already published is left alone.
+
+Signing is skipped unless its repository secrets are set
+(Settings → Secrets and variables → Actions). Without them macOS bundles
+are signed ad hoc and Windows ones aren't signed, as with a local build.
+
+| Secret | What it is |
+| --- | --- |
+| `MAC_CERT_P12` | Developer ID Application certificate and key, exported as .p12, base64-encoded (`base64 -i cert.p12`) |
+| `MAC_CERT_PASSWORD` | The .p12's password |
+| `APPLE_API_KEY_P8` | App Store Connect API key (.p8 contents) for notarization |
+| `APPLE_API_KEY_ID` | That key's ID |
+| `APPLE_API_ISSUER` | Its issuer ID |
+| `WIN_CERT_PFX` | Windows code-signing certificate as .pfx, base64-encoded |
+| `WIN_CERT_PASSWORD` | The .pfx's password |
+
+macOS is signed when both `MAC_CERT_*` secrets are set. It is also
+notarized when the three `APPLE_API_*` secrets are set as well. Windows is
+signed when both `WIN_CERT_*` secrets are set. The workflow passes them to
+`scripts/package.js` as environment variables. You can set the same ones
+to sign a local build: `PONDER_MAC_SIGN_IDENTITY`, and optionally
+`APPLE_API_KEY` (the .p8 file's path), `APPLE_API_KEY_ID` and
+`APPLE_API_ISSUER`, on a Mac. On Windows, `PONDER_WIN_CERT_FILE` and
+`PONDER_WIN_CERT_PASSWORD`.
 
 ## Code layout
 

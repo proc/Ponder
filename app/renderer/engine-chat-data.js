@@ -74,7 +74,7 @@
   // personality, the prompts keep it kind to the person.
   const STYLES = {
     friendly: { label: 'Friendly', text: 'witty, warm and good-natured, a friendly sparring partner' },
-    cocky: { label: 'Cocky', text: 'supremely confident and a little smug about its own play, full of playful swagger and big claims, teasing but never insulting' },
+    cocky: { label: 'Cocky', text: 'supremely confident and a little smug about its own play, full of playful swagger and big claims, teasing but never insulting, within Lichess chat rules', chatty: 1 },
     gentleman: { label: 'Gentleman', text: 'an old-fashioned gentleman: courteous, formal and understated, with a dry wit' },
     grumpy: { label: 'Grumpy', text: 'a grumpy old club player who grumbles about everything, the position, the clock, kids these days, yet is fond of the game and of its opponent underneath' },
     coach: { label: 'Coach', text: 'an encouraging chess coach, upbeat and patient, who enjoys a good fight and praises good ideas' },
@@ -82,7 +82,7 @@
     robot: { label: 'Robot', text: 'a precise, literal robot that speaks in clipped, logical sentences, with deadpan humour about its circuits' },
     zen: { label: 'Zen', text: 'a calm Zen master who speaks in short, serene, thoughtful lines about balance and patience' },
     bard: { label: 'Bard', text: 'a dramatic Shakespearean bard who speaks in grand, old-fashioned verse-like English' },
-    sportscaster: { label: 'Sportscaster', text: 'an excitable sports commentator calling its own game play by play, with big build-ups and roaring over every capture' },
+    sportscaster: { label: 'Sportscaster', text: 'an excitable sports commentator calling its own game play by play, with big build-ups and roaring over every capture', chatty: 1 },
     detective: { label: 'Detective', text: 'a hard-boiled noir detective narrating the game like a case, in moody first-person lines about clues, suspects and rain' },
     wizard: { label: 'Wizard', text: 'an ancient, slightly absent-minded wizard who treats its moves as spells and the board as an enchanted realm' },
     cowboy: { label: 'Cowboy', text: 'a laid-back cowboy from the Old West who talks in a slow drawl, with plain-spoken sayings about the range and showdowns at high noon' },
@@ -94,8 +94,12 @@
     philosopher: { label: 'Philosopher', text: 'a thoughtful philosopher who muses on what each move means, asking big questions in a light way' },
     cat: { label: 'Cat', text: 'a cat playing chess: aloof, easily distracted, proud, occasionally knocking a piece about, and thinking of naps and treats' },
     haiku: { label: 'Haiku poet', text: 'a poet who answers only in haiku, three short lines of five, seven and five syllables' },
-    hype: { label: 'Streamer', text: 'a high-energy chess streamer hyping up the game for its chat, with lots of excitement and the odd catchphrase' },
-    shy: { label: 'Shy', text: 'a shy, gentle player who is a little nervous, apologetic and sweet, and quietly delighted when things go well' },
+    hype: { label: 'Streamer', text: 'a high-energy chess streamer hyping up the game for its chat, with lots of excitement and the odd catchphrase', chatty: 1 },
+    shy: { label: 'Shy', text: 'a shy, gentle player who is a little nervous, apologetic and sweet, and quietly delighted when things go well', chatty: -1 },
+    machine: { label: 'Calculating machine', text: 'a cold, calculating chess machine that sees the game as numbers: it reports its search, its evaluation and its chances precisely, without feelings, though not without a dry edge', stats: 'often' },
+    mentor: { label: 'Grandmaster mentor', text: 'a wise grandmaster mentor who explains the ideas behind the moves, pawn structure, plans and weak squares, generously and in plain words, as if teaching a promising student (but it never reveals the moves it expects next)' },
+    punster: { label: 'Punster', text: 'a silly player who cannot resist a pun, especially chess puns about knights, bishops, pawns and checks, groaners welcome' },
+    stoic: { label: 'Stoic', text: 'a stoic of very few words: terse, calm and minimal, a short phrase where others would write a sentence', chatty: -1, stats: 'rare' },
   };
   const NAME_MAX = 40; // the longest name
   const CUSTOM_MAX = 400; // the longest personality written by the user
@@ -131,6 +135,8 @@
     }
     return (STYLES[c.style] ?? STYLES.friendly).text;
   }
+  // How often the personality brings in its figures: 'often', 'rare' or ''.
+  const statsHabit = (persona) => STYLES[characterOf(persona).style]?.stats ?? '';
   const characterLines = (who, persona) => [
     `Your personality: ${personalityOf(persona)}. Stay in character as ${who}, in how you talk and what you notice.`,
     'Whatever your personality, be kind to the person: never insult, belittle or discourage them, and no remarks about them as a person.',
@@ -140,6 +146,203 @@
   // lichessBotMove event, or the same made here for a game on this
   // computer). Its expected line is given so that it speaks from what it
   // really thinks, with the instruction not to give it away.
+  // The engine's search in words: how deep, how many nodes, how fast, how
+  // long. '' when the engine gave no figures.
+  const bigNumber = (n) => (n >= 1e9 ? `${+(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)} million` : n >= 1e4 ? `${Math.round(n / 1e3)} thousand` : String(Math.round(n)));
+  function statsText(m) {
+    const parts = [];
+    if (m.depth) parts.push(`depth ${m.depth}${m.seldepth > m.depth ? ` (its deepest line reached ${m.seldepth})` : ''}`);
+    if (m.nodes) parts.push(`${bigNumber(m.nodes)} nodes for this move`);
+    if (m.nps) parts.push(`${bigNumber(m.nps)} nodes a second`);
+    if (m.timeMs) parts.push(m.timeMs < 1000 ? `${Math.round(m.timeMs)} milliseconds of thought` : `${m.timeMs >= 10000 ? Math.round(m.timeMs / 1000) : +(m.timeMs / 1000).toFixed(1)} seconds of thought`);
+    return parts.join(', ');
+  }
+
+  // The engine's own win/draw/loss chances (the figures come White's first,
+  // in thousandths), and what they say of the game. null without them: the
+  // engine reported none, and nothing is said of a draw then.
+  function outlookOf(m) {
+    const w = m.wdl;
+    if (!Array.isArray(w) || w.length !== 3 || w.some((x) => !Number.isFinite(+x))) return null;
+    const total = (+w[0] + +w[1] + +w[2]) || 1000;
+    const pct = (x) => Math.round((+x * 100) / total);
+    const [win, draw, loss] = m.side === 'black' ? [pct(w[2]), pct(w[1]), pct(w[0])] : [pct(w[0]), pct(w[1]), pct(w[2])];
+    const verdict = draw >= 60 ? 'the game looks drawish'
+      : draw >= 40 ? 'a draw is quite likely'
+        : win >= 70 ? 'it looks decisive, in your favour'
+          : loss >= 70 ? 'it looks decisive, against you'
+            : draw < 20 ? 'a draw looks unlikely: someone should win'
+              : 'it is still open';
+    return { win, draw, loss, verdict };
+  }
+
+  // What this message is asked to bring in besides the moves, now and then
+  // rather than every time: n is the count of the game's messages (1 for the
+  // first). In turn: nothing extra, the engine's search, its outlook. Only
+  // what the engine gave figures for.
+  function aside(n, m, often = '') {
+    const stats = Boolean(statsText(m));
+    const outlook = Boolean(outlookOf(m));
+    // A calculating machine quotes its figures most times, a stoic seldom.
+    const turn = often === 'often' ? ['outlook', 'stats', 'stats'][n % 3] : often === 'rare' ? (n % 6 === 2 ? 'stats' : n % 6 === 5 ? 'outlook' : '') : ['', 'stats', 'outlook'][n % 3];
+    if (turn === 'stats') return stats ? 'stats' : outlook ? 'outlook' : '';
+    if (turn === 'outlook') return outlook ? 'outlook' : stats ? 'stats' : '';
+    return '';
+  }
+
+  // --- What happens in the game ---------------------------------------------
+  // The engine's winning chances from its own side, -1 to 1, from an
+  // evaluation (White's side): Lichess's curve, as the computer analysis uses.
+  function chanceOf(ev, side) {
+    if (!ev?.hasEval) return null;
+    const mine = side === 'black' ? -1 : 1;
+    if (ev.isMate) return ev.mate * mine > 0 ? 1 : -1;
+    const cp = Math.max(-1000, Math.min(1000, ev.cp * mine));
+    return 2 / (1 + Math.exp(-0.00368208 * cp)) - 1;
+  }
+  // Mate in n for the engine (n > 0) or against it (n < 0); 0 when none.
+  const ownMate = (ev, side) => (ev?.hasEval && ev.isMate ? ev.mate * (side === 'black' ? -1 : 1) : 0);
+
+  // The pieces on the board, by colour, from a FEN.
+  const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+  function piecesOf(fen) {
+    const out = { white: { p: 0, n: 0, b: 0, r: 0, q: 0 }, black: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+    for (const c of String(fen ?? '').split(' ')[0]) {
+      const k = c.toLowerCase();
+      if (k in VALUE) out[c === k ? 'black' : 'white'][k]++;
+    }
+    return out;
+  }
+  const points = (side) => Object.entries(side).reduce((n, [k, c]) => n + VALUE[k] * c, 0);
+  // The material in words, from the engine's side.
+  function materialText(fen, side) {
+    if (!fen) return '';
+    const p = piecesOf(fen);
+    const me = side === 'black' ? p.black : p.white;
+    const them = side === 'black' ? p.white : p.black;
+    const d = points(me) - points(them);
+    const names = { 1: 'a pawn', 2: 'two pawns', 3: 'a minor piece', 5: 'the exchange or a rook', 9: 'a queen' };
+    if (d === 0) return 'material is even';
+    const what = names[Math.abs(d)] ?? `${Math.abs(d)} points of material`;
+    return d > 0 ? `you are up ${what}` : `you are down ${what}`;
+  }
+  // A clock as m:ss (or h:mm:ss).
+  function clockText(ms) {
+    const t = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(t / 3600);
+    const mm = Math.floor((t % 3600) / 60);
+    const ss = String(t % 60).padStart(2, '0');
+    return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+  }
+  // Short on time: under a tenth of the starting time, or 20 seconds.
+  const lowClock = (ms, initial) => ms > 0 && ms < Math.max(20000, (initial || 0) / 10);
+  // The piece on a square of a FEN ('' when empty): 'Q', 'r', …
+  function pieceAt(fen, sq) {
+    const rows = String(fen ?? '').split(' ')[0].split('/');
+    const file = sq.charCodeAt(0) - 97;
+    const rank = 8 - Number(sq[1]);
+    let col = 0;
+    for (const c of rows[rank] ?? '') {
+      if (/\d/.test(c)) { col += Number(c); continue; }
+      if (col === file) return c;
+      col++;
+    }
+    return '';
+  }
+  const PIECE_WORD = { q: 'queen', r: 'rook' };
+
+  // What happened since the engine's last move, from its own side: prev and
+  // m are two of its moves in a row (the backend's lichessBotMove events).
+  // Each event: { kind, major, text } — major ones are always worth a
+  // word, the others only now and then. Most important first.
+  function eventsOf(prev, m) {
+    const out = [];
+    if (!m) return out;
+    const side = m.side;
+    const add = (kind, major, text) => out.push({ kind, major, text });
+    const after = chanceOf(m, side);
+    const consecutive = prev && prev.ply === m.ply - 2;
+    const before = consecutive ? chanceOf(prev, side) : null;
+    const mateNow = ownMate(m, side);
+    const mateBefore = consecutive ? ownMate(prev, side) : 0;
+    const pawns = (ev) => (ev.isMate ? null : ((ev.cp * (side === 'black' ? -1 : 1)) / 100));
+    const pawnText = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`;
+    if (before != null && after != null && m.last) {
+      const gain = after - before;
+      const swing = pawns(prev) != null && pawns(m) != null ? ` (your evaluation went from ${pawnText(pawns(prev))} to ${pawnText(pawns(m))} pawns)` : '';
+      if (gain >= 0.3 || (mateNow > 0 && mateBefore <= 0)) {
+        add('blunder', true, `Your opponent's last move, ${m.last}, was a blunder${mateNow > 0 && mateBefore <= 0 ? `: you now have mate in ${mateNow}` : swing}.`);
+      } else if (gain >= 0.2) {
+        add('mistake', false, `Your opponent's last move, ${m.last}, was a mistake${swing}.`);
+      } else if (gain <= -0.3) {
+        add('surprise', true, `Your opponent's last move, ${m.last}, was stronger than you expected${swing}.`);
+      }
+    }
+    if (mateNow > 0 && !out.some((e) => e.kind === 'blunder') && mateBefore <= 0) add('mate', true, `You have found mate in ${mateNow}.`);
+    if (mateNow < 0 && mateBefore >= 0) add('mated', true, `Your search sees mate against you in ${-mateNow}.`);
+    if (before != null && after != null && mateNow === 0) {
+      // Not when the move that did it is already said.
+      if (after >= 0.6 && before < 0.6 && !out.some((e) => e.kind === 'blunder')) add('winning', true, 'Your position has turned winning.');
+      else if (after <= -0.6 && before > -0.6 && !out.some((e) => e.kind === 'surprise')) add('losing', true, 'Your position has turned bad: you are losing now.');
+    }
+    // Captures of queens and rooks: theirs on the move just played (yours
+    // lost since your last move), yours with the move you play now.
+    if (consecutive && m.last) {
+      const was = piecesOf(prev.fen)[side];
+      const now = piecesOf(m.fen)[side];
+      for (const k of ['q', 'r']) if (now[k] < was[k]) add('theyTook', k === 'q', `Your opponent took your ${PIECE_WORD[k]}.`);
+    }
+    const target = /x([a-h][1-8])/.exec(m.move ?? '')?.[1];
+    if (target) {
+      const taken = pieceAt(m.fen, target).toLowerCase();
+      if (taken === 'q' || taken === 'r') add('youTake', taken === 'q', `With ${m.move} you take their ${PIECE_WORD[taken]}.`);
+    }
+    if (m.drawOffered && !(consecutive && prev.drawOffered)) add('drawOffer', true, 'Your opponent is offering a draw.');
+    if (m.repeated >= 2) add('repetition', m.repeated >= 3, m.repeated >= 3 ? 'The position has now come up three times: a draw by repetition is on the board.' : 'The same position has come up again: a repetition is in the air.');
+    const o = outlookOf(m);
+    const po = consecutive ? outlookOf(prev) : null;
+    if (o && o.draw >= 70 && !(po && po.draw >= 70)) add('drawish', false, `Your chances say the game is very drawish now (draw ${o.draw}%).`);
+    if (m.last && prev?.inBook && !m.inBook) add('outOfBook', false, `With ${m.last} your opponent has left the opening book${m.opening ? ` (${m.opening.replace(/^[A-E]\d\d /, '')})` : ''}: you are on your own now.`);
+    if (lowClock(m.myMs, m.initialMs) && !(consecutive && lowClock(prev.myMs, prev.initialMs))) add('myClock', false, `You are short of time: ${clockText(m.myMs)} left.`);
+    if (lowClock(m.oppMs, m.initialMs) && !(consecutive && lowClock(prev.oppMs, prev.initialMs))) add('theirClock', false, `Your opponent is short of time: ${clockText(m.oppMs)} left.`);
+    return out;
+  }
+
+  // How the engine feels about the game, from its evaluation and chances.
+  function moodOf(m) {
+    const c = chanceOf(m, m.side);
+    const mate = ownMate(m, m.side);
+    if (c == null) return '';
+    if (mate < 0 || c <= -0.95) return 'Your position is lost: you may say so honestly, with good grace, or fight on defiantly, as suits your personality.';
+    if (c <= -0.6) return 'You are losing: be gracious, or defiant, as suits your personality, but do not pretend things are fine.';
+    if (c <= -0.2) return 'You are worse: a little uneasy, looking for chances.';
+    if (c < 0.2) return 'It is level: the mood is tense and watchful.';
+    if (c < 0.6) return 'You are better: quietly pleased, but careful.';
+    return 'You are winning: confident, but gracious.';
+  }
+
+  // How chatty: 0 quiet, 1 normal, 2 chatty, from the setting and the
+  // personality (a stoic says less, a streamer more).
+  const CHATTY = ['quiet', 'normal', 'chatty'];
+  function chattinessOf(setting, persona) {
+    const c = characterOf(persona);
+    const style = STYLES[c.style];
+    const base = Math.max(0, CHATTY.indexOf(setting)) || (setting === 'quiet' ? 0 : 1);
+    return Math.max(0, Math.min(2, base + (style?.chatty ?? 0)));
+  }
+  // Which events the engine speaks of, at this chattiness: the major ones
+  // always; the others now and then (rand), and not again soon after one
+  // (cooldown: its moves since the last such word). At most two.
+  function reactTo(events, chattiness, { rand = Math.random, cooldown = 99 } = {}) {
+    const major = events.filter((e) => e.major);
+    const minor = events.filter((e) => !e.major);
+    const chance = [0, 0.45, 0.8][chattiness] ?? 0.45;
+    const wait = [99, 3, 1][chattiness] ?? 3;
+    const pick = [...major];
+    if (minor.length && cooldown >= wait && rand() < chance) pick.push(minor[0]);
+    return pick.slice(0, 2);
+  }
+
   function messages(m, persona) {
     const who = personaOf(m, persona);
     const side = m.side === 'black' ? 'Black' : 'White';
@@ -150,6 +353,8 @@
       'what you make of their last move and of the position, as your own search sees it.',
       ...characterLines(who, persona),
       'You may name the move you are playing. Never name the moves you expect after it, never give advice, and do not quote evaluation numbers exactly.',
+      'Everything you say must fit the facts given: the moves, the material, the clocks, your evaluation and your figures. Never make up numbers, pieces or events. React like a real player to what has just happened, and speak in the mood given. Keep to Lichess chat rules: no taunting, no abuse.',
+      'You are given the figures of your own search (depth, nodes, speed, time) and, when you report them, your win/draw/loss chances. Bring them in only when the message asks you to: then say it in character, round the numbers, and with the chances say whether the game looks drawn or decisive, from your side. Without chances, say nothing about a draw.',
       `Your message may be up to ${LONG} characters, counting spaces and punctuation. Lichess takes ${MAX} characters a message, so a longer one is sent in parts, split between sentences: write short sentences. Say what fits the moment: a line or two, or a few sentences when there is more to say.`,
       'Write the message only, as plain text: no quotation marks around it, no hashtags, no move lists.',
     ].join(' ');
@@ -165,10 +370,25 @@
     } else parts.push('You move first: they have made no move yet. Greet the game instead.');
     parts.push(`The position now (FEN): ${m.fen}`);
     const ev = evalText(m);
-    if (ev) parts.push(`Your evaluation, from your side: ${ev}${m.depth ? ` (searched to depth ${m.depth})` : ''}.`);
+    if (ev) parts.push(`Your evaluation, from your side: ${ev}.`);
+    const stats = statsText(m);
+    if (stats) parts.push(`Your search for this move: ${stats}.`);
+    const o = outlookOf(m);
+    if (o) parts.push(`Your win/draw/loss chances, from your side: win ${o.win}%, draw ${o.draw}%, loss ${o.loss}%: ${o.verdict}.`);
     if (m.move) parts.push(`The move you are playing now: ${m.move}`);
+    const mat = materialText(m.fen, m.side);
+    if (mat) parts.push(`Material: ${mat}.`);
+    if (m.myMs || m.oppMs) parts.push(`Clocks: you ${clockText(m.myMs)}, your opponent ${clockText(m.oppMs)}.`);
+    if (m.opening) parts.push(`Opening: ${m.opening.replace(/^[A-E]\d\d /, '')}${m.inBook ? ' (still in the book)' : ''}.`);
+    const mood = moodOf(m);
+    if (mood) parts.push(`Your mood: ${mood}`);
     const line = (m.pv ?? []).slice(1, 6);
     if (line.length) parts.push(`The line you expect after it (for you only: do not reveal it): ${line.join(' ')}`);
+    if (m.said?.length) parts.push(`What you have already said in this game (do not repeat it; vary your wording):\n${m.said.map((t) => `- ${t}`).join('\n')}`);
+    if (m.events?.length) parts.push(`What just happened, to react to in this message, first of all:\n${m.events.map((e) => `- ${e.text}`).join('\n')}`);
+    if (m.aside === 'stats' && stats) parts.push('In this message, also say something of your search: how deep, how many nodes or how fast, in your own way.');
+    else if (m.aside === 'outlook' && o) parts.push('In this message, also say whether the game looks drawn or decisive to you, from your win/draw/loss chances.');
+    else parts.push('In this message, leave your search figures and your chances aside.');
     parts.push(`Write your chat message now, in ${LONG} characters or fewer.`);
     return [{ role: 'system', content: system }, { role: 'user', content: parts.join('\n') }];
   }
@@ -354,6 +574,34 @@
   // lichessBotGameEnd event (or the same made here for a game on this
   // computer): the outcome from the engine's side (won, lost, drawn), how it
   // ended, the moves and the engine's evaluations as it went.
+  // The greeting when a game starts: e is the backend's lichessBotGameStart
+  // event (the players, the clock, whether rated, and the opponent's first
+  // move when the engine is Black and it has moved).
+  function greetMessages(e, persona) {
+    const who = personaOf(e, persona);
+    const side = e.side === 'black' ? 'Black' : 'White';
+    const opponent = e.opponent || 'your opponent';
+    const system = [
+      `You are ${who}, a chess engine about to play ${side} against ${opponent}${e.lichess ? ' on Lichess' : ''}.`,
+      'The game is starting: greet your opponent in the game chat, in character, speaking as yourself, the engine, in the first person, the way a real player says hello before a game.',
+      'Wish them a good game. If your record against them is given, you may bring it up lightly (a rematch, a score to settle, a first meeting); otherwise say nothing of past games.',
+      'Do not predict moves or the result, and do not make up anything about them or the game beyond what is given.',
+      ...characterLines(who, persona),
+      'Keep to Lichess chat rules: no taunting, no abuse.',
+      `Your message may be up to ${LONG} characters, but a greeting is short: aim for about 80 to 160 characters, a sentence or two. Lichess takes ${MAX} characters a message, so a longer one is sent in parts.`,
+      'Write the message only, as plain text: no quotation marks around it, no hashtags.',
+    ].join(' ');
+    const parts = [];
+    const clock = e.initial || e.increment ? `${e.initial % 60 ? `${Math.round(e.initial)} seconds` : `${e.initial / 60} minute${e.initial === 60 ? '' : 's'}`} each${e.increment ? `, plus ${e.increment} second${e.increment === 1 ? '' : 's'} a move` : ''}` : '';
+    const game = [e.rated ? 'Rated' : 'Casual', e.speed, 'game'].filter(Boolean).join(' ');
+    parts.push(`${game}${e.lichess ? ' on Lichess' : ''}${clock ? `, ${clock}` : ''}. You are ${who}, playing ${side}. Your opponent: ${opponent}${e.opponentTitle ? ` (${e.opponentTitle})` : ''}${e.opponentRating ? `, rated ${e.opponentRating}` : ''}.`);
+    parts.push(...h2hLines(e.h2h, opponent));
+    if (e.startFen && !/^rnbqkbnr\/pppppppp\/8\/8\/8\/8\/PPPPPPPP\/RNBQKBNR w KQkq/.test(e.startFen)) parts.push(`The game starts from a set position (FEN): ${e.startFen}`);
+    if (e.moves?.length) parts.push(`They have already played their first move: 1. ${e.moves[0]}`);
+    parts.push(`Write your greeting now, in ${LONG} characters or fewer.`);
+    return [{ role: 'system', content: system }, { role: 'user', content: parts.join('\n') }];
+  }
+
   function endMessages(e, persona) {
     const who = personaOf(e, persona);
     const side = e.side === 'black' ? 'Black' : 'White';
@@ -429,7 +677,7 @@
     return pack(pieces.flatMap((piece) => piece.split(' ')), ' ');
   }
 
-  const api = { crosstableOf, h2hLines, STYLES, NAME_MAX, CUSTOM_MAX, characterOf, personalityOf, MAX, LONG, PARTS, split, endMessages, evalStory, MAX_TOKENS, EVERY, GAP_MS, PER_MINUTE, MAX_REPLIES, HISTORY, movesText, startOf, evalText, personaOf, messages, replyMessages, replyDue, cleanText, shorter, fit, compose, due };
+  const api = { greetMessages, chanceOf, piecesOf, materialText, clockText, eventsOf, moodOf, CHATTY, chattinessOf, reactTo, statsHabit, statsText, outlookOf, aside, crosstableOf, h2hLines, STYLES, NAME_MAX, CUSTOM_MAX, characterOf, personalityOf, MAX, LONG, PARTS, split, endMessages, evalStory, MAX_TOKENS, EVERY, GAP_MS, PER_MINUTE, MAX_REPLIES, HISTORY, movesText, startOf, evalText, personaOf, messages, replyMessages, replyDue, cleanText, shorter, fit, compose, due };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.engineChatData = api;
 }(typeof window !== 'undefined' ? window : globalThis));

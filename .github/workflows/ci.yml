@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The dependencies (Electron 45, @electron/packager 20) need Node 22.12+.
+  NODE_VERSION: '24'
+  # The tests don't start Electron, so skip downloading its binary.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: go vet
+        working-directory: backend
+        run: |
+          go vet ./...
+          # The packages are built for Windows and macOS too; catch code
+          # that only compiles on Linux.
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+
+      - name: go test
+        working-directory: backend
+        run: go test ./...
+
+      - name: npm ci
+        run: npm ci
+
+      # Before the JavaScript tests: the voice-command tests run bin/backend.
+      - name: Build backend
+        run: npm run build:backend
+
+      - name: JavaScript tests
+        run: node --test test/

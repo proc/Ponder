@@ -160,6 +160,10 @@ type EngineInfo struct {
 	NPS   int64    `json:"nps"`
 	PV    []string `json:"pv"`
 	Ply   int      `json:"ply"`
+	// SelDepth: the deepest the search went along any line, and TimeMs how
+	// long it has searched, when the engine says.
+	SelDepth int   `json:"seldepth,omitempty"`
+	TimeMs   int64 `json:"timeMs,omitempty"`
 	// Hashfull: how full the engine's hash table is, in thousandths, when
 	// it says; HashMB: the table's size.
 	Hashfull *int `json:"hashfull,omitempty"`
@@ -782,6 +786,7 @@ func (m *Manager) onInfo(gen int, side chess.Color, seat int, in uci.Info) {
 	out := EngineInfo{
 		Side: colorNames[side], Depth: in.Depth, HasEval: in.HasScore, CP: in.ScoreCP,
 		IsMate: in.IsMate, Mate: in.Mate, Nodes: in.Nodes, NPS: in.NPS, Ply: len(g.moves),
+		SelDepth: in.SelDepth, TimeMs: in.TimeMs,
 	}
 	out.SetHash(in)
 	if side == chess.Black {
