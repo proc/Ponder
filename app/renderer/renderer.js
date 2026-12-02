@@ -2816,7 +2816,11 @@ function applyState(next) {
   renderPlayers();
   renderStatus();
   renderMoves();
-  if (newGame) window.loadAnnotations?.();
+  if (newGame) {
+    window.loadAnnotations?.();
+    // A game not from a file: its analysis from the cache, if it has one.
+    if (!(state.loaded && state.index >= 0)) window.restoreReview?.();
+  }
   renderOpening();
   renderEngineInfo();
   renderGameInfo();
@@ -4917,9 +4921,7 @@ function engineArrows() {
     }
     if (!info?.best) continue;
     if (info.ply === n) {
-      // Still searching: the arrow shows the depth reached so far.
-      const label = !info.played && info.depth ? `d${info.depth}` : '';
-      out.push({ move: info.best, cls: 'l1 engine-best', head: 'head-line-1', title: `${name} means to play this`, label });
+      out.push({ move: info.best, cls: 'l1 engine-best', head: 'head-line-1', title: `${name} means to play this` });
       if (info.ponder) out.push({ move: info.ponder, cls: 'engine-ponder', head: 'head-ponder', title: `${name} expects this reply` });
     } else if (info.ply === n - 1 && info.ponder && state.moves[n - 1].uci === info.best) {
       out.push({ move: info.ponder, cls: 'engine-ponder', head: 'head-ponder', title: `${name} expects this reply` });
@@ -4943,13 +4945,11 @@ function renderArrow() {
   };
   const arrows = [];
   const marks = [];
-  // The best move's arrow carries how deep the search is.
-  const drawn = lines.map((line, i) => ({ move: line.uci?.[0], cls: `l${i + 1}`, head: `head-line-${i + 1}`,
-    label: i === 0 && line.depth ? `d${line.depth}` : '' }));
+  const drawn = lines.map((line, i) => ({ move: line.uci?.[0], cls: `l${i + 1}`, head: `head-line-${i + 1}` }));
   // The reply the analysis expects to its best move (the ponder move).
   if (lines[0]?.uci?.[1]) drawn.push({ move: lines[0].uci[1], cls: 'engine-ponder', head: 'head-ponder' });
   drawn.push(...engineArrows());
-  drawn.forEach(({ move, cls, head, title, label }) => {
+  drawn.forEach(({ move, cls, head, title }) => {
     if (!move) return;
     const [x1, y1] = center(move.slice(0, 2));
     const [x2, y2] = center(move.slice(2, 4));
@@ -4965,24 +4965,6 @@ function renderArrow() {
     a.setAttribute('marker-end', `url(#${head})`);
     if (title) a.append(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'title'), { textContent: title }));
     arrows.unshift(a);
-    if (label) {
-      // A small tag on the middle of the arrow: the depth, upright.
-      const NS = 'http://www.w3.org/2000/svg';
-      const g = document.createElementNS(NS, 'g');
-      g.setAttribute('class', 'arrow-label');
-      g.setAttribute('transform', `translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})`);
-      const w = label.length * 0.075 + 0.13;
-      const box = document.createElementNS(NS, 'rect');
-      for (const [k, v] of Object.entries({ x: -w / 2, y: -0.105, width: w, height: 0.21, rx: 0.105 })) box.setAttribute(k, v);
-      const text = document.createElementNS(NS, 'text');
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('y', 0.05);
-      text.textContent = label;
-      const tip = document.createElementNS(NS, 'title');
-      tip.textContent = `Depth of the search for the best move so far${title ? ` (${title})` : ''}`;
-      g.append(box, text, tip);
-      marks.push(g);
-    }
     // The ponder move: a thought bubble on the corner of the piece expected
     // to move, its dots pulsing.
     if (cls.includes('engine-ponder')) {

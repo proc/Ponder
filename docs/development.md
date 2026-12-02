@@ -64,6 +64,15 @@ relays JSON lines such as `{"id":1,"cmd":"move","args":{"uci":"e2e4"}}` and
 forwards events such as `state`, `engineInfo`, `analysis` and `lichess`
 back to the window.
 
+The renderer's scripts are plain scripts (not modules), loaded in order
+by `index.html`, and they share one global scope. If two of them declare
+the same top-level `const`, `let` or `class` name, the browser runs none of
+the second file. Everything that file sets up is then missing, with no
+error in sight. `test/renderer-globals.test.js` fails on such a clash.
+`load-guard.js`, the page's first script, shows a red banner at the top of
+the window for any script that fails to load or stops with an error while
+the page starts. The banner names the file, the error and the line.
+
 ## Trying Lichess without an account
 
 The tests use a stand-in Lichess server, which you can run yourself:

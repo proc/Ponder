@@ -432,12 +432,6 @@ html.wdl-room .board-row { margin-bottom: var(--wdl-room); }
 .toast-close { flex: none; background: none; padding: 0 0.3rem; color: var(--muted); font-size: 0.85rem; }
 .toast-close:hover { color: var(--text); }
 @keyframes toast-in { from { opacity: 0; transform: translateX(0.8rem); } }
-/* The search depth on the best move's arrow: a small, quiet tag that
-   does not compete with the pieces. */
-.arrow-label rect { fill: color-mix(in srgb, var(--panel) 78%, transparent); stroke: none; }
-.arrow-label text { fill: var(--muted); font: 600 0.135px var(--font); font-variant-numeric: tabular-nums; }
-.arrow-label { opacity: .9; }
-body.zen .arrow-label { display: none; }
 /* The thought bubble on the piece of the ponder move. */
 .ponder-mark .bubble, .ponder-mark .tail { fill: var(--panel); stroke: var(--line-2); stroke-width: 0.022; }
 .ponder-mark .dot { fill: var(--line-2); animation: ponder-dot 1.2s ease-in-out infinite; }

@@ -37,24 +37,41 @@ function normalizeBase(url) {
 }
 
 const SYSTEM = `You are a strong chess coach annotating a game for a club player.
-You are given the game as PGN and as a list of moves, each with its ply number.
+You are given the game as a list of moves, each with its ply number and what it did (who moved which piece, from and to, and what it took), and as PGN.
+Odd plies are moves by the side that moved first (usually White), even plies the other side's: the list says which.
 Reply with ONLY a JSON object, no other text, of this shape:
 {"summary": "two or three sentences on how the game went",
- "comments": [{"ply": 12, "mark": "?", "comment": "why, and what was better"}]}
+ "comments": [{"ply": 12, "move": "Nf6", "mark": "?", "comment": "why, and what was better"}]}
 Rules:
-- "ply" is the ply number from the list of the move the comment is about.
+- "ply" is the ply number from the list of the move the comment is about, and "move" is that move exactly as the list writes it after the number (for "ply 12: 6... Nf6" it is "Nf6"). Check that the two belong together.
+- The comment is about that move and the side that played it: what it did, why it was good or bad, and what was better.
+- Name the piece and the side exactly as the list gives them for that ply: a queen taking is a queen sacrifice, not a knight's, and Black's move is not White's.
 - "mark" is one of "!!", "!", "!?", "?!", "?", "??", or "" for none.
 - Comment on the 6 to 20 most instructive moves: turning points, mistakes, good ideas, the opening choice, the decisive moment. Not every move.
 - Each comment is one or two sentences, under 45 words, plain text, concrete: plans, threats, better moves in standard notation.
 - Only mention moves and squares that fit the position. Where the PGN has engine evaluations ([%eval]) or marks, agree with them.
 - Each item of "comments" is an object in its own curly braces, as shown. Do not use curly braces or line breaks inside the comment text.`;
 
+// "White queen d5-f7, takes a pawn, check": what the move did, when the
+// app said (the model need not work it out from the SAN).
+function moveWords(m) {
+  if (!m.piece || !m.colour) return '';
+  const castle = /^O-O/.test(m.san ?? '') ? (m.san.startsWith('O-O-O') ? ', castles queenside' : ', castles kingside') : '';
+  const parts = [`${m.colour} ${m.piece} ${m.from}-${m.to}`];
+  if (castle) parts[0] += castle;
+  if (m.captured) parts.push(`takes ${m.colour === 'White' ? 'Black' : 'White'}'s ${m.captured}`);
+  if (m.promotion) parts.push(`promotes to a ${m.promotion}`);
+  if (/#$/.test(m.san ?? '')) parts.push('checkmate');
+  else if (/\+$/.test(m.san ?? '')) parts.push('check');
+  return ` (${parts.join(', ')})`;
+}
+
 function buildMessages(game) {
-  const list = (game.moves ?? []).map((m) => `ply ${m.ply}: ${m.number}${m.white ? '.' : '...'} ${m.san}`).join('\n');
+  const list = (game.moves ?? []).map((m) => `ply ${m.ply}: ${m.number}${m.white ? '.' : '...'} ${m.san}${moveWords(m)}`).join('\n');
   const user = [
     game.white || game.black ? `White: ${game.white || '?'}${game.whiteElo ? ` (rated ${game.whiteElo})` : ''}\nBlack: ${game.black || '?'}${game.blackElo ? ` (rated ${game.blackElo})` : ''}\nResult: ${game.result || '*'}` : '',
-    `Moves:\n${list}`,
-    `The game as PGN (its tags give the players' names and ratings, the event and the time control):\n${String(game.pgn ?? '').trim()}`,
+    `Moves (ply: move number and move, then what it did):\n${list}`,
+    `The game as PGN (its tags give the players' names and ratings, the event and the time control). The list of moves above is the game played; comments and side lines in the PGN are earlier notes, not moves:\n${String(game.pgn ?? '').trim()}`,
   ].filter(Boolean).join('\n\n');
   return [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
 }
@@ -79,16 +96,64 @@ function salvage(t) {
   const plies = [...t.matchAll(/"ply"\s*:\s*"?(\d+)"?/g)];
   plies.forEach((m, i) => {
     const chunk = t.slice(m.index + m[0].length, i + 1 < plies.length ? plies[i + 1].index : t.length);
-    comments.push({ ply: Number(m[1]), mark: field(chunk, 'mark') ?? field(chunk, 'nag') ?? '', comment: field(chunk, 'comment') ?? field(chunk, 'text') ?? '' });
+    comments.push({ ply: Number(m[1]), move: field(chunk, 'move') ?? field(chunk, 'san'), mark: field(chunk, 'mark') ?? field(chunk, 'nag') ?? '', comment: field(chunk, 'comment') ?? field(chunk, 'text') ?? '' });
   });
   if (summary === undefined && !comments.length) return null;
   return { summary: summary ?? '', comments };
 }
 
+// A move as written, for comparing: without its number ("27." "27...")
+// and marks ("!", "?"); loose, also without check and mate signs ("Rd8#"
+// and "Rd8" alike, for a model that leaves them out).
+const sanExact = (s) => String(s ?? '').replace(/^\s*\d+\s*\.+\s*/, '').replace(/[!?\s]/g, '').replace(/0/g, 'O');
+const sanKey = (s) => sanExact(s).replace(/[+#]/g, '');
+
+// Which move a comment is about. Models miscount plies (some give the move
+// number), so the move they name ("move") decides: the ply given if that is
+// the move played there, else the nearest ply where it was played, written
+// the same, check and mate signs included, before one that is only alike
+// without them. A move not in the game is nobody's (-1). Without a move
+// named, the ply given stands.
+function anchorPly(c, ply, moves) {
+  const said = c?.move ?? c?.san;
+  if (!sanKey(said) || !moves.length) return ply;
+  for (const key of [sanExact, sanKey]) {
+    const named = key(said);
+    if (key(moves[ply - 1]?.san) === named) return ply;
+    let best = -1;
+    moves.forEach((m, i) => {
+      if (key(m.san) === named && (best < 0 || Math.abs(i + 1 - ply) < Math.abs(best - ply))) best = i + 1;
+    });
+    if (best > 0) return best;
+  }
+  return -1;
+}
+
+// A comment that cannot be about the move it is on, by what the move did:
+// it says the move promotes ("promotes to a knight", "underpromotion")
+// where none was made, or, when the model did not name the move, it starts
+// on the other side's play ("Black's inaccuracy" on a move of White's).
+function contradicts(comment, m, named) {
+  if (!m?.san) return false;
+  const t = comment.toLowerCase();
+  const promotes = /under-?promot|promot\w*\s+(?:to|into)\s+an?\s+(?:queen|rook|bishop|knight)/.test(t);
+  if (promotes && !m.promotion && !/=/.test(m.san)) return true;
+  if (!named && m.colour) {
+    const side = /^(white|black)(?:'s)?\s+(?:inaccuracy|mistake|blunder|error|move|best|excellent|strong|good|great|brilliant|dubious|careless)\b/.exec(t)?.[1];
+    if (side && side !== m.colour.toLowerCase()) return true;
+  }
+  return false;
+}
+
 // The model's reply as { summary, comments: [{ ply, mark, comment }] }.
 // Models wrap JSON in prose, code fences or "thinking": the object is dug
-// out. A reply with no JSON at all becomes the summary.
-function parseReply(text, plies) {
+// out. A reply with no JSON at all becomes the summary. moves (the game's,
+// as sent: san, colour, piece, promotion…) put each comment on the move it
+// names and leave out those that contradict what the move did; a number
+// is only how many plies there are.
+function parseReply(text, movesOrPlies) {
+  const moves = Array.isArray(movesOrPlies) ? movesOrPlies : [];
+  const plies = Array.isArray(movesOrPlies) ? movesOrPlies.length : movesOrPlies;
   let t = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').trim();
   const clean = (s) => String(s ?? '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
   const start = t.indexOf('{');
@@ -105,9 +170,12 @@ function parseReply(text, plies) {
   const seen = new Set();
   const comments = [];
   for (const c of Array.isArray(data.comments) ? data.comments : []) {
-    const ply = Math.round(Number(c?.ply));
+    let ply = Math.round(Number(c?.ply));
     const comment = clean(c?.comment ?? c?.text);
-    if (!Number.isFinite(ply) || ply < 1 || ply > plies || seen.has(ply)) continue;
+    if (!Number.isFinite(ply)) continue;
+    ply = anchorPly(c, ply, moves);
+    if (ply < 1 || ply > plies || seen.has(ply)) continue;
+    if (comment && contradicts(comment, moves[ply - 1], Boolean(sanKey(c?.move ?? c?.san)))) continue;
     const mark = MARKS.has(String(c?.mark ?? c?.nag ?? '').trim()) ? String(c.mark ?? c.nag).trim() : '';
     if (!comment && !mark) continue;
     seen.add(ply);
@@ -412,7 +480,7 @@ async function annotate(settings, game, opts = {}) {
   if (PROVIDERS[providerOf(settings)].needsKey && !settings.key) throw new Error(`${who(settings)} needs an API key: add yours in Settings → AI`);
   if (PROVIDERS[providerOf(settings)].kind === 'anthropic') {
     const reply = await anthropicChat(settings, buildMessages(game), opts);
-    return { ...parseReply(reply.text, (game.moves ?? []).length), model: reply.model, usage: reply.usage };
+    return { ...parseReply(reply.text, game.moves ?? []), model: reply.model, usage: reply.usage };
   }
   const model = await pickModel(settings, opts);
   const data = await call(`${baseOf(settings)}/chat/completions`, {
@@ -422,7 +490,7 @@ async function annotate(settings, game, opts = {}) {
   const msg = data.choices?.[0]?.message;
   const text = typeof msg?.content === 'string' ? msg.content : Array.isArray(msg?.content) ? msg.content.map((p) => p.text ?? '').join('') : '';
   if (!text.trim()) throw new Error('The model gave an empty answer');
-  return { ...parseReply(text, (game.moves ?? []).length), model, usage: usageOf(data.usage) };
+  return { ...parseReply(text, game.moves ?? []), model, usage: usageOf(data.usage) };
 }
 
 // A conversation: messages is the whole exchange so far (system, user,

@@ -25,7 +25,7 @@ Options are sent each time the engine loads, and an engine that fails over one i
 
 - The best lines with evaluations.
 - An evaluation bar: a middle line for a level score, the score (from White's side) on a plate above it, and a face at each end that smiles, goes flat or frowns with its side's chances. When the engine gives its win/draw/loss chances (UCI_ShowWDL, which Ponder turns on), a bar under the board shows them with their percentages: White's wins from the left, the draw in grey, Black's wins on the right. While the evaluation bar shows, the board is a little smaller to leave room for it. Your bot's own scores show them too while it plays.
-- An arrow for the best move with a depth tag, a dashed arrow for the expected reply, and thinner coloured arrows for the other lines (turn these off in **Settings → Analysis**).
+- An arrow for the best move, a dashed arrow for the expected reply, and thinner coloured arrows for the other lines (turn these off in **Settings → Analysis**).
 
 Set the engine and number of lines (1–5) in **Settings → Analysis**. Analysis runs separately from playing engines and pauses while one is playing.
 
@@ -56,6 +56,8 @@ Once a game is over (or opened from a file), moves you play become variations un
 ## Saved analysis
 
 The computer analysis is saved into the game's PGN by itself, like any annotation (see below). It is saved when the analysis finishes or is stopped. If another game is on the board by then, it is saved when that game is shown again. It is written in Lichess's form: `{ [%eval 0.35] }`, `$6 $2 $4` for ?! ? ?? with the better move, and an `Annotator` tag. The evaluation saved is the one the moves list shows, so a new analysis replaces the `[%eval]` an earlier one left in the file.
+
+When a game is shown again, its analysis comes back with it, without the engine running. If its positions were analysed on this computer, everything returns: evaluations, better moves, marks, the advantage chart and accuracy. Otherwise the `[%eval]`s in its PGN are used, e.g. a file analysed elsewhere or exported from Lichess. These give the evaluations, chart and accuracy, but no better moves, since the file does not say which move was best. In that case the file's own ?! ? ?? marks decide which moves count as mistakes, where it has any.
 
 The analysis's own comments and marks carry `[%auto]` and `[%autonag]` in the file, which other PGN readers ignore. A new analysis replaces them on every move it judges, so a move it no longer finds bad loses its old ?? and "Blunder." Comments and marks from files saved before these tags existed are recognised by their form, e.g. "Blunder. Nf3 was best." with ??. Your own marks and comments, and the AI's, are never replaced; editing one of the analysis's makes it yours. **Save…** and **Copy** include the analysis too, with the side variations.
 

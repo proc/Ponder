@@ -24,6 +24,52 @@ function reviewEnded(key) {
   });
 }
 
+// A game shown again: its computer analysis comes back with no engine run,
+// from the positions analysed here (as it was) or else from the [%eval]s
+// in its PGN (evaluations, marks and accuracy, but no better moves). Called
+// once its annotations are read from the file.
+async function restoreReview() {
+  if (!state?.moves?.length || currentReview() || rv.running) return;
+  const key = reviewKey();
+  const game = state.game;
+  // "[%eval 0.35]", "[%eval -1.2,25]" (Lichess adds the depth), "[%eval #-3]".
+  const evals = state.moves.map((_, i) => {
+    const m = /\[%eval\s+(#)?(-?\d+(?:\.\d+)?)/.exec(notes.moves.get(i + 1)?.cmds ?? '');
+    if (!m) return null;
+    return m[1] ? { cp: 0, mate: Math.round(+m[2]) } : { cp: Math.round(parseFloat(m[2]) * 100) };
+  });
+  const annotator = (state.tags ?? []).find((t) => t.name === 'Annotator')?.value ?? '';
+  let r = null;
+  try {
+    r = await api.backend('reviewRestore', {
+      startFen: state.startFen, moves: state.moves.map((m) => m.uci), evals,
+      engine: /^Ponder \((.*)\)$/.exec(annotator)?.[1] ?? annotator,
+    });
+  } catch { return; }
+  // Only if it is still the game shown and nothing newer came meanwhile.
+  if (!r || state?.game !== game || reviewKey() !== key || currentReview() || rv.running) return;
+  if (r.source === 'file') trustFileMarks(r);
+  rv.cache.set(key, { ...r, key, partial: Boolean(r.partial), restored: r.source });
+  renderMoves({ steady: true });
+}
+
+// From the file's evaluations alone, a move can look like a mistake that
+// was the best there was (the file does not say which was best). Where the
+// file has marks of its own (?!, ?, ??: Ponder's and Lichess's analyses
+// write them), they decide which moves are inaccuracies, mistakes and
+// blunders, and the counts are of those.
+function trustFileMarks(r) {
+  const KIND = { 6: 'inaccuracy', 2: 'mistake', 4: 'blunder' };
+  const GLYPH = { inaccuracy: '?!', mistake: '?', blunder: '??' };
+  if (![...notes.moves.values()].some((a) => KIND[a.nag])) return;
+  for (const side of ['white', 'black']) Object.assign(r[side], { inaccuracies: 0, mistakes: 0, blunders: 0 });
+  for (const j of r.judgments ?? []) {
+    const kind = KIND[notes.moves.get(j.ply)?.nag] ?? '';
+    Object.assign(j, { kind, glyph: GLYPH[kind] ?? '' });
+    if (kind) r[plyNumber(j.ply).white ? 'white' : 'black'][{ inaccuracy: 'inaccuracies', mistake: 'mistakes', blunder: 'blunders' }[kind]]++;
+  }
+}
+
 // The game on the board has an analysis its PGN does not have yet.
 window.reviewNeedsSave = () => Boolean(state) && rv.unsaved.has(reviewKey());
 window.reviewSaved = () => { if (state) rv.unsaved.delete(reviewKey()); };
@@ -184,6 +230,18 @@ function onReviewEvent(p) {
       if (p.key === reviewKey()) scheduleReviewDraw();
     }
   } else {
+    // Ended: whatever goes wrong drawing what it found, the run is over
+    // and the panel says so (no Stop left with nothing to stop).
+    try { reviewFinished(p); } finally {
+      if (p.key === reviewKey()) renderReview();
+    }
+    return;
+  }
+  if (p.key === reviewKey()) renderReview();
+}
+
+function reviewFinished(p) {
+  {
     if (rv.running?.key === p.key) rv.running = null;
     for (const f of rv.waiting.get(p.key) ?? []) f(p.state);
     rv.waiting.delete(p.key);
@@ -211,7 +269,19 @@ function onReviewEvent(p) {
     renderAnalysis();
     window.refreshGamesAnalysed?.(); // the game may be one of the list's
   }
-  if (p.key === reviewKey()) renderReview();
+}
+
+// Stop: the backend ends the run and reports it (onReviewEvent). If it had
+// none running (it ended and the word was lost), it is ended here, so Stop
+// always stops: what came in is kept as far as it goes, and whatever
+// waits for the run (Computer analysis of several games) goes on.
+async function stopReview() {
+  const key = rv.running?.key;
+  let r = null;
+  try { r = await api.backend('reviewStop'); } catch { /* ended here then */ }
+  if (!key || r?.running || rv.running?.key !== key) return; // it will report
+  reviewFinished({ key, state: 'stopped' });
+  if (key === reviewKey()) renderReview();
 }
 
 // Winning chances, −1…1, from an evaluation (White's side): Lichess's curve.
@@ -286,11 +356,14 @@ function renderReview() {
     // time) are not searched again: the count is of the ones left.
     const { reused = 0, searched = 0, total } = rv.running;
     const swarm = rv.running.swarm > 1 ? ` · ${rv.running.swarm} engines` : '';
-    const text = reused
+    // Everything analysed before: nothing to search, it ends at once.
+    const text = reused >= total
+      ? `Computer analysis… all ${total} positions already analysed${swarm}`
+      : reused
       ? `Computer analysis… ${searched} of ${total - reused} positions (${reused} already analysed)${swarm}`
       : `Computer analysis… ${rv.running.done} / ${total}${swarm}`;
     const stop = el('button', { type: 'button', className: 'small', textContent: 'Stop' });
-    stop.onclick = () => api.backend('reviewStop');
+    stop.onclick = () => stopReview();
     box.replaceChildren(el('div', { className: 'review-run' }, [
       el('span', { textContent: text }),
       el('div', { className: 'review-bar' }, [el('div', { style: `width:${pct}%` })]),
@@ -411,7 +484,9 @@ function reviewSummary(result) {
     ...(result.partial ? [el('div', { className: 'review-partial' }, [
       el('span', { textContent: `Stopped early: ${done} of ${state.moves.length} moves analysed (up to ${moveLabel(done)}). The figures cover those moves only.` }), go])] : []),
     el('table', {}, [el('thead', {}, [head]), el('tbody', {}, [row('white'), row('black')])]),
-    el('div', { className: 'hint' }, [`${result.engine} · ${(result.moveTimeMs ?? 0) / 1000}s a move · `, again,
+    el('div', { className: 'hint' }, [
+      result.restored === 'file' ? `${result.engine} · from the evaluations in the file (no better moves known) · `
+        : `${result.engine} · ${(result.moveTimeMs ?? 0) / 1000}s a move · `, again,
       ...(result.judgments?.some((j) => j.kind) || commented ? [' · ', comment] : [])]),
   ]);
 }

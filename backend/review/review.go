@@ -687,3 +687,117 @@ func judge(res *Result, start chess.Position, moves []string) {
 		}
 	}
 }
+
+// Restore is a game whose analysis is wanted again without running an
+// engine: from the cache, else from the evaluations a PGN carries.
+type Restore struct {
+	StartFEN string   `json:"startFen"`
+	Moves    []string `json:"moves"` // UCI
+	// Evals: the evaluation after each move from the file ([%eval]), by
+	// ply - 1, White's view: centipawns, or mate in Mate moves. nil where
+	// the file has none.
+	Evals  []*FileEval `json:"evals,omitempty"`
+	Engine string      `json:"engine,omitempty"` // whose they are, if known (the Annotator tag)
+}
+
+// FileEval is a [%eval] of a PGN.
+type FileEval struct {
+	CP   int `json:"cp"`
+	Mate int `json:"mate,omitempty"`
+}
+
+// Restored is an analysis rebuilt: Source is "cache" (as it was analysed
+// here: evaluations, best moves and lines) or "file" (evaluations only).
+type Restored struct {
+	Result
+	Source     string `json:"source"`
+	MoveTimeMs int    `json:"moveTimeMs,omitempty"`
+	Partial    bool   `json:"partial,omitempty"`
+}
+
+// Restore rebuilds a game's analysis with no engine: every position from
+// the cache, by one engine, if it has them; else as far as the file's
+// evaluations go from the start (at least one move). nil if neither.
+func (r *Reviewer) Restore(req Restore) (*Restored, error) {
+	start, err := chess.ParseFEN(req.StartFEN)
+	if err != nil {
+		return nil, err
+	}
+	var moves []chess.Move
+	positions := []chess.Position{start}
+	for _, u := range req.Moves {
+		p := positions[len(positions)-1]
+		mv, err := p.ParseUCIMove(u)
+		if err != nil {
+			return nil, fmt.Errorf("move %s: %w", u, err)
+		}
+		moves = append(moves, mv)
+		positions = append(positions, p.Make(mv))
+	}
+	if len(moves) == 0 {
+		return nil, nil
+	}
+	n := len(positions)
+	// What the board says by itself: mate or stalemate at the end.
+	final := func(p chess.Position) (Position, bool) {
+		if len(p.LegalMoves()) > 0 {
+			return Position{}, false
+		}
+		if !p.InCheck() {
+			return Position{Final: "stalemate"}, true
+		}
+		cp := 10000
+		if p.Turn == chess.White {
+			cp = -10000
+		}
+		return Position{Final: "checkmate", CP: cp}, true
+	}
+	if name, found, ms, ok := r.cache.Recall(SearchFENs(start, moves)); ok {
+		res := Result{Engine: name, Positions: make([]Position, 0, n)}
+		k := 0
+		for _, p := range positions {
+			if f, over := final(p); over {
+				res.Positions = append(res.Positions, f)
+				continue
+			}
+			res.Positions = append(res.Positions, found[k])
+			k++
+		}
+		judge(&res, start, req.Moves)
+		return &Restored{Result: res, Source: "cache", MoveTimeMs: ms}, nil
+	}
+	// From the file: after each move its [%eval]; before the first, none is
+	// written, so the first move's stands for it (that move loses nothing).
+	res := Result{Engine: req.Engine}
+	for i, p := range positions {
+		if f, over := final(p); over {
+			res.Positions = append(res.Positions, f)
+			continue
+		}
+		at := i - 1
+		if i == 0 {
+			at = 0
+		}
+		if at >= len(req.Evals) || req.Evals[at] == nil {
+			break
+		}
+		e := req.Evals[at]
+		pos := Position{CP: e.CP, Mate: e.Mate}
+		if e.Mate != 0 {
+			pos.CP = 10000 - abs(e.Mate)
+			if e.Mate < 0 {
+				pos.CP = -pos.CP
+			}
+		}
+		res.Positions = append(res.Positions, pos)
+	}
+	k := len(res.Positions)
+	if k < 2 {
+		return nil, nil
+	}
+	if res.Engine == "" {
+		res.Engine = "the file's evaluations"
+	}
+	judge(&res, start, req.Moves[:k-1])
+	return &Restored{Result: res, Source: "file", Partial: k < n}, nil
+}

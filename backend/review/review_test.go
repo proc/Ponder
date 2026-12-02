@@ -347,3 +347,55 @@ func TestSwarmStopped(t *testing.T) {
 	}
 	t.Logf("stopped with %v, kept %d; carrying on searched %d", seen, k, again.Searched)
 }
+
+// A game analysed before comes back with no engine: from the cache just as
+// the analysis gave it; from a PGN's evaluations, its evaluations and marks.
+func TestRestore(t *testing.T) {
+	dir := t.TempDir()
+	eng := filepath.Join(dir, "basicengine")
+	if out, err := exec.Command("go", "build", "-o", eng, "../cmd/basicengine").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	events := make(chan Progress, 200)
+	r := New(func(ev string, d any) { events <- d.(Progress) })
+	const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	moves := []string{"e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7"} // ends in mate
+	// Nothing known yet, no evaluations: nothing to restore.
+	if got, err := r.Restore(Restore{StartFEN: start, Moves: moves}); err != nil || got != nil {
+		t.Fatalf("restored %+v, %v before any analysis", got, err)
+	}
+	done := runTo(t, r, events, Request{Key: "k", Engine: Engine{Name: "Basic", Path: eng}, StartFEN: start, Moves: moves, MoveTimeMs: 100})
+	got, err := r.Restore(Restore{StartFEN: start, Moves: moves})
+	if err != nil || got == nil {
+		t.Fatalf("not restored from the cache: %v", err)
+	}
+	if got.Source != "cache" || got.Engine != "Basic" || got.MoveTimeMs != 100 ||
+		!reflect.DeepEqual(got.Positions, done.Result.Positions) || !reflect.DeepEqual(got.Judgments, done.Result.Judgments) || got.Black != done.Result.Black {
+		t.Fatalf("from the cache:\n%+v\nwant\n%+v", got.Result, *done.Result)
+	}
+
+	// Another game, only in a file: its [%eval]s, mate on the board at the end.
+	r2 := New(func(string, any) {})
+	ev := func(cp int) *FileEval { return &FileEval{CP: cp} }
+	evals := []*FileEval{ev(30), ev(25), ev(30), ev(20), ev(40), ev(900), nil} // 3... Nf6?? then mate
+	f, err := r2.Restore(Restore{StartFEN: start, Moves: moves, Evals: evals, Engine: "Stockfish"})
+	if err != nil || f == nil {
+		t.Fatalf("not restored from the file: %v", err)
+	}
+	if f.Source != "file" || f.Partial || len(f.Positions) != 8 || f.Positions[7].Final != "checkmate" || f.Positions[6].CP != 900 || f.Engine != "Stockfish" {
+		t.Fatalf("from the file: %+v", f)
+	}
+	if j := f.Judgments[5]; j.Kind != "blunder" || j.Best != "" {
+		t.Fatalf("3... Nf6 should be a blunder (with no better move known): %+v", j)
+	}
+	// Evaluations that stop part-way: the moves before the gap.
+	p, err := r2.Restore(Restore{StartFEN: start, Moves: moves, Evals: []*FileEval{ev(30), ev(25), nil, ev(20)}})
+	if err != nil || p == nil || !p.Partial || len(p.Positions) != 3 || len(p.Judgments) != 2 {
+		t.Fatalf("part-way: %+v %v", p, err)
+	}
+	// A mate in the file: White mates in 2.
+	m, _ := r2.Restore(Restore{StartFEN: start, Moves: moves[:2], Evals: []*FileEval{ev(30), {Mate: 2}}})
+	if m == nil || m.Positions[2].Mate != 2 || m.Positions[2].CP != 9998 {
+		t.Fatalf("mate: %+v", m)
+	}
+}

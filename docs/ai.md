@@ -43,7 +43,10 @@ ignore it. OpenAI and Google aren't sent it.
 full PGN: tags (players' names and ratings, event, date, time control,
 opening), moves, annotations and engine evaluations. With a hosted
 provider or endpoint, this leaves your computer. AI annotate sends only
-when you press its button.
+when you press its button. It also lists each move with what it did, for
+example `ply 7: 4. Qxf7# (White queen h5-f7, takes Black's pawn,
+checkmate)`. This way the model doesn't have to work out from the notation
+which side moved which piece, which small models often get wrong.
 
 **Speech service.** Comments can be read by the computer's own voices or by a
 speech service. **Use a speech service** is off by default. While it is off,
@@ -84,6 +87,15 @@ and mark (`!`, `?`, …) on the moves it picks out.
 - It only fills moves with no annotation, never replacing yours or any
   other, and says how many it left alone.
 - **Remove the AI's annotations** takes them off.
+- Each comment goes on the move it is about. The model is told what every
+  move did (who moved which piece, what it took) and names the move with
+  each comment. Models often miscount, sometimes giving the move number for
+  the ply, so the move they name decides where a comment goes. A comment on
+  a move that is not in the game is left out. So is one that says the move
+  promotes when it does not, or that opens on the other side's play
+  ("Black's inaccuracy" on a move of White's) without naming its move.
+- What a comment says is the model's own. Small or coding models often
+  misjudge chess positions, so a stronger model gives better commentary.
 - There is no time limit; it waits until the model answers or you press
   **Stop**.
 

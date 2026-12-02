@@ -201,3 +201,37 @@ func (c *Cache) Covered(fens []string) string {
 	}
 	return best
 }
+
+// Recall is the analysis of every one of the positions (FENs) by one
+// engine, with any time a move: the engine's name, the positions in order
+// and the least time a move among them. Of several engines that have them
+// all, the one with the most time a move. ok is false when none has.
+func (c *Cache) Recall(fens []string) (name string, positions []Position, moveTimeMs int, ok bool) {
+	if len(fens) == 0 {
+		return "", nil, 0, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for engine, n := range c.names {
+		got := make([]Position, 0, len(fens))
+		least := 0
+		for _, f := range fens {
+			e, have := c.m[engine+"\n"+positionKey(f)]
+			if !have {
+				got = nil
+				break
+			}
+			got = append(got, e.Pos)
+			if least == 0 || e.MoveTimeMs < least {
+				least = e.MoveTimeMs
+			}
+		}
+		if got == nil {
+			continue
+		}
+		if !ok || least > moveTimeMs || (least == moveTimeMs && n < name) {
+			name, positions, moveTimeMs, ok = n, got, least, true
+		}
+	}
+	return name, positions, moveTimeMs, ok
+}

@@ -247,6 +247,7 @@ async function loadAnnotations() {
   notes.dirty = Boolean(window.reviewNeedsSave?.());
   if (notes.dirty) window.refreshReviewNotes?.();
   an.ready = game; // what the file has is on the board: saving cannot lose it
+  window.restoreReview?.(); // and its computer analysis, from that and the cache
   renderMoves();
 }
 window.loadAnnotations = loadAnnotations;
@@ -295,6 +296,40 @@ function applyAiNotes(reply) {
   return n; // the summary and the moves that took something from the AI
 }
 
+// What a move did, read off the position before it, so the model does
+// not have to work out from the SAN alone who moved what: the mover's
+// colour, the piece, its squares, and the piece it took (en passant too).
+const FACT_PIECES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+function moveFacts(fen, uci) {
+  if (!fen || !/^[a-h][1-8][a-h][1-8]/.test(uci ?? '')) return {};
+  const rows = fen.split(' ')[0].split('/');
+  const at = (sq) => {
+    const row = rows[8 - Number(sq[1])] ?? '';
+    let file = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) { file += Number(ch); continue; }
+      if (file === sq.charCodeAt(0) - 97) return ch;
+      file++;
+    }
+    return '';
+  };
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  const piece = at(from);
+  if (!piece) return {};
+  const colour = piece === piece.toUpperCase() ? 'White' : 'Black';
+  let taken = at(to);
+  // A king onto its own rook is castling, not a capture.
+  if (taken && (taken === taken.toUpperCase()) === (colour === 'White')) taken = '';
+  if (!taken && piece.toLowerCase() === 'p' && from[0] !== to[0]) taken = colour === 'White' ? 'p' : 'P'; // en passant
+  const promo = uci[4] ? FACT_PIECES[uci[4].toLowerCase()] : '';
+  return {
+    colour, piece: FACT_PIECES[piece.toLowerCase()], from, to,
+    ...(taken ? { captured: FACT_PIECES[taken.toLowerCase()] } : {}),
+    ...(promo ? { promotion: promo } : {}),
+  };
+}
+
 function renderAiButton() {
   const btn = $('#an-ai');
   const here = aiRun.busy && aiRun.game === state?.game;
@@ -329,7 +364,7 @@ $('#an-ai').onclick = async () => {
   renderAiButton();
   try {
     const pgn = await gamePgn();
-    const moves = state.moves.map((m, i) => { const { n, white } = plyNumber(i + 1); return { ply: i + 1, number: n, white, san: m.san }; });
+    const moves = state.moves.map((m, i) => { const { n, white } = plyNumber(i + 1); return { ply: i + 1, number: n, white, san: m.san, ...moveFacts(i === 0 ? state.startFen : state.moves[i - 1].fen, m.uci) }; });
     const reply = await api.ai.annotate({
       pgn, moves, white: state.players?.white?.name ?? '', black: state.players?.black?.name ?? '', result: state.result ?? '*',
       whiteElo: state.players?.white?.rating ?? '', blackElo: state.players?.black?.rating ?? '',

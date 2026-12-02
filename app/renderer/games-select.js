@@ -202,7 +202,7 @@ async function until(test, ms) {
 function stopBatch() {
   if (!gsel.batch) return;
   gsel.batch.stop = true;
-  api.backend('reviewStop').catch(() => {});
+  stopReview();
   renderGamesSelection();
 }
 
@@ -246,6 +246,13 @@ async function analyseChosen(given = null) {
   gsel.set.clear();
   renderGames();
   const lost = () => !collection || collection.source !== source;
+  // Whatever goes wrong on the way, the run ends and says so: its bar and
+  // Stop do not stay behind.
+  try { await analyseEach(b, indices, lost); } catch (err) { b.failed = errorText(err); }
+  finishBatch(b, source);
+}
+
+async function analyseEach(b, indices, lost) {
   for (const index of indices) {
     if (b.stop || lost()) break;
     b.now = gameTitle(index).replace(/^game \S+ \((.*)\)$/, '$1');
@@ -274,6 +281,9 @@ async function analyseChosen(given = null) {
     // Somebody showed another game meanwhile: the rest wait.
     if (currentIndex() !== index) break;
   }
+}
+
+function finishBatch(b, source) {
   gsel.batch = null;
   const parts = [`Computer analysis: ${gamesWord(b.analysed)} analysed${b.partly ? `, ${b.partly} in part` : ''}, and saved into ${source}`];
   if (b.skipped) parts.push(`${b.skipped} skipped (no moves, or could not be read)`);

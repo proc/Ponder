@@ -1243,9 +1243,20 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			return nil, err
 		}
 		return nil, reviewer.Start(r)
+	case "reviewRestore":
+		// A game's computer analysis again, with no engine: from the
+		// positions analysed here, else from its PGN's evaluations.
+		var r review.Restore
+		if err := decode(&r); err != nil {
+			return nil, err
+		}
+		return reviewer.Restore(r)
 	case "reviewStop":
+		// Says which run it stopped, "" if none was running: the app then
+		// ends the run on its side by itself.
+		key := reviewer.Running()
 		reviewer.Stop()
-		return nil, nil
+		return map[string]any{"running": key}, nil
 	case "epdTestStart":
 		var r epdtest.Request
 		if err := decode(&r); err != nil {
