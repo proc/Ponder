@@ -1,5 +1,5 @@
-// Package chess implements the rules of standard chess: move generation,
-// FEN, SAN and draw detection. It has no dependencies.
+// Package chess implements the rules of standard chess and Chess960: move
+// generation, FEN, SAN and draw detection. It has no dependencies.
 package chess
 
 import (
@@ -80,7 +80,8 @@ const (
 
 const StartFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
-// Move is a move in coordinate form. Castling is the king's two-square move.
+// Move is a move in coordinate form. Castling is the king's two-square move,
+// or in Chess960 the king onto its own rook (e1h1).
 type Move struct {
 	From, To int8
 	Promo    int8 // piece type, 0 if none
@@ -114,6 +115,24 @@ type Position struct {
 	EP       int8 // en passant target square or -1
 	Halfmove int
 	Fullmove int
+	// CastleRook is the rook square of each castling right (CastleWK,
+	// CastleWQ, CastleBK, CastleBQ in that order); it matters only while
+	// the right is held.
+	CastleRook [4]int8
+	// Chess960 positions castle king onto rook and write FEN castling
+	// rights as rook files (Shredder-FEN).
+	Chess960 bool
+}
+
+var standardRooks = [4]int8{7, 0, 63, 56}
+
+// castleRook is the rook square of castling right i. Standard positions
+// use the corners, so positions built without ParseFEN castle correctly.
+func (p *Position) castleRook(i int) int8 {
+	if p.Chess960 {
+		return p.CastleRook[i]
+	}
+	return standardRooks[i]
 }
 
 // ParseFEN parses and sanity-checks a FEN string.
@@ -155,40 +174,11 @@ func ParseFEN(fen string) (Position, error) {
 	default:
 		return p, errors.New("bad side to move in FEN")
 	}
+	p.CastleRook = standardRooks
 	if f[2] != "-" {
-		for _, ch := range f[2] {
-			switch ch {
-			case 'K':
-				p.Castle |= CastleWK
-			case 'Q':
-				p.Castle |= CastleWQ
-			case 'k':
-				p.Castle |= CastleBK
-			case 'q':
-				p.Castle |= CastleBQ
-			default:
-				return p, errors.New("bad castling field in FEN")
-			}
+		if err := p.parseCastling(f[2]); err != nil {
+			return p, err
 		}
-	}
-	// Drop rights that the piece placement contradicts.
-	if p.Board[4] != WK {
-		p.Castle &^= CastleWK | CastleWQ
-	}
-	if p.Board[7] != WR {
-		p.Castle &^= CastleWK
-	}
-	if p.Board[0] != WR {
-		p.Castle &^= CastleWQ
-	}
-	if p.Board[60] != BK {
-		p.Castle &^= CastleBK | CastleBQ
-	}
-	if p.Board[63] != BR {
-		p.Castle &^= CastleBK
-	}
-	if p.Board[56] != BR {
-		p.Castle &^= CastleBQ
 	}
 	if f[3] != "-" {
 		s, ok := parseSq(f[3])
@@ -226,6 +216,69 @@ func ParseFEN(fen string) (Position, error) {
 	return p, nil
 }
 
+// parseCastling reads the castling field: KQkq (the outermost rook on that
+// side of the king) or rook files (Shredder-FEN, HAha). Rights the piece
+// placement contradicts are dropped. A right with a rook or king off the
+// standard squares makes the position Chess960.
+func (p *Position) parseCastling(field string) error {
+	for _, ch := range field {
+		c, lower := White, ch
+		if ch >= 'a' && ch <= 'z' {
+			c = Black
+		} else {
+			lower = ch + 'a' - 'A'
+		}
+		home := 0
+		if c == Black {
+			home = 56
+		}
+		king := makePiece(c, King)
+		rook := makePiece(c, Rook)
+		kf := -1
+		for f := 0; f < 8; f++ {
+			if p.Board[home+f] == king {
+				kf = f
+			}
+		}
+		rf, kingside := -1, false
+		switch lower {
+		case 'k', 'q':
+			kingside = lower == 'k'
+			if kf >= 0 {
+				for f := 0; f < 8; f++ {
+					if p.Board[home+f] == rook && (kingside && f > kf || !kingside && f < kf) {
+						if kingside || rf < 0 {
+							rf = f
+						}
+					}
+				}
+			}
+		case 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h':
+			rf = int(lower - 'a')
+			kingside = rf > kf
+			p.Chess960 = true
+			if kf < 0 || rf == kf || p.Board[home+rf] != rook {
+				rf = -1
+			}
+		default:
+			return errors.New("bad castling field in FEN")
+		}
+		if rf < 0 {
+			continue // contradicted by the placement
+		}
+		i := 2 * int(c)
+		if !kingside {
+			i++
+		}
+		p.Castle |= 1 << i
+		p.CastleRook[i] = int8(home + rf)
+		if kf != 4 || p.CastleRook[i] != standardRooks[i] {
+			p.Chess960 = true
+		}
+	}
+	return nil
+}
+
 // FEN returns the position as a FEN string.
 func (p *Position) FEN() string {
 	var b strings.Builder
@@ -259,7 +312,16 @@ func (p *Position) FEN() string {
 		b.WriteByte('-')
 	} else {
 		for i, ch := range "KQkq" {
-			if p.Castle&(1<<i) != 0 {
+			if p.Castle&(1<<i) == 0 {
+				continue
+			}
+			if p.Chess960 {
+				f := byte('A' + p.CastleRook[i]%8)
+				if i >= 2 {
+					f += 'a' - 'A'
+				}
+				b.WriteByte(f)
+			} else {
 				b.WriteRune(ch)
 			}
 		}
@@ -426,26 +488,73 @@ func (p *Position) pseudoMoves() []Move {
 			}
 		}
 	}
-	// Castling.
+	// Castling. The king may not be in check or pass through an attacked
+	// square; that it does not land in check is left to LegalMoves.
 	them := us.Other()
 	home := 0
-	ks, qs := uint8(CastleWK), uint8(CastleWQ)
 	if us == Black {
 		home = 56
-		ks, qs = CastleBK, CastleBQ
 	}
-	e := int8(home + 4)
-	if p.Castle&(ks|qs) != 0 && !p.attacked(e, them) {
-		if p.Castle&ks != 0 && p.Board[home+5] == Empty && p.Board[home+6] == Empty &&
-			!p.attacked(e+1, them) && !p.attacked(e+2, them) {
-			add(home+4, home+6)
-		}
-		if p.Castle&qs != 0 && p.Board[home+3] == Empty && p.Board[home+2] == Empty && p.Board[home+1] == Empty &&
-			!p.attacked(e-1, them) && !p.attacked(e-2, them) {
-			add(home+4, home+2)
+	if p.Castle&(3<<(2*us)) != 0 {
+		ks := p.kingSq(us)
+		if !p.attacked(ks, them) {
+			for side := 0; side < 2; side++ {
+				i := 2*int(us) + side
+				if p.Castle&(1<<i) == 0 {
+					continue
+				}
+				rs := p.castleRook(i)
+				kd, rd := int8(home+6), int8(home+5)
+				if side == 1 {
+					kd, rd = int8(home+2), int8(home+3)
+				}
+				lo, hi := min(ks, kd, rs, rd), max(ks, kd, rs, rd)
+				ok := true
+				for s := lo; s <= hi && ok; s++ {
+					ok = s == ks || s == rs || p.Board[s] == Empty
+				}
+				step := int8(1)
+				if kd < ks {
+					step = -1
+				}
+				for s := ks; s != kd && ok; {
+					s += step
+					ok = !p.attacked(s, them)
+				}
+				if !ok {
+					continue
+				}
+				if p.Chess960 {
+					add(int(ks), int(rs))
+				} else {
+					add(int(ks), int(kd))
+				}
+			}
 		}
 	}
 	return moves
+}
+
+// castling says whether m, a move of the side to move, castles, and with
+// which right (an index into CastleRook).
+func (p *Position) castling(m Move) (int, bool) {
+	pc := p.Board[m.From]
+	if pc.Type() != King {
+		return 0, false
+	}
+	us := pc.Color()
+	if p.Chess960 {
+		if p.Board[m.To] != makePiece(us, Rook) {
+			return 0, false
+		}
+	} else if d := m.To - m.From; d != 2 && d != -2 {
+		return 0, false
+	}
+	i := 2 * int(us)
+	if m.To < m.From {
+		i++
+	}
+	return i, p.Castle&(1<<i) != 0
 }
 
 // LegalMoves returns all legal moves for the side to move.
@@ -462,28 +571,29 @@ func (p *Position) LegalMoves() []Move {
 	return legal
 }
 
-func castleKeep(s int8) uint8 {
-	switch s {
-	case 0:
-		return ^uint8(CastleWQ)
-	case 4:
-		return ^uint8(CastleWK | CastleWQ)
-	case 7:
-		return ^uint8(CastleWK)
-	case 56:
-		return ^uint8(CastleBQ)
-	case 60:
-		return ^uint8(CastleBK | CastleBQ)
-	case 63:
-		return ^uint8(CastleBK)
-	}
-	return 0xff
-}
-
 // Make plays m (assumed pseudo-legal) and returns the resulting position.
 func (p Position) Make(m Move) Position {
 	pc := p.Board[m.From]
 	us := p.Turn
+	if i, ok := p.castling(m); ok {
+		home := int8(56 * int(us))
+		kd, rd := home+6, home+5
+		if i&1 == 1 {
+			kd, rd = home+2, home+3
+		}
+		rs := p.castleRook(i)
+		rook := p.Board[rs]
+		p.Board[m.From], p.Board[rs] = Empty, Empty
+		p.Board[kd], p.Board[rd] = pc, rook
+		p.Castle &^= 3 << (2 * us)
+		p.Halfmove++
+		p.EP = -1
+		if us == Black {
+			p.Fullmove++
+		}
+		p.Turn = us.Other()
+		return p
+	}
 	t := pc.Type()
 	captured := p.Board[m.To]
 	newEP := int8(-1)
@@ -509,16 +619,16 @@ func (p Position) Make(m Move) Position {
 		p.Halfmove = 0
 	}
 	p.Board[m.To] = pc
-	if t == King {
-		if m.To-m.From == 2 {
-			p.Board[m.To-1] = p.Board[m.To+1]
-			p.Board[m.To+1] = Empty
-		} else if m.From-m.To == 2 {
-			p.Board[m.To+1] = p.Board[m.To-2]
-			p.Board[m.To-2] = Empty
+	if p.Castle != 0 {
+		if t == King {
+			p.Castle &^= 3 << (2 * us)
+		}
+		for i := range p.CastleRook {
+			if s := p.castleRook(i); s == m.From || s == m.To {
+				p.Castle &^= 1 << i
+			}
 		}
 	}
-	p.Castle &= castleKeep(m.From) & castleKeep(m.To)
 	p.EP = newEP
 	if us == Black {
 		p.Fullmove++
@@ -543,10 +653,11 @@ func (p *Position) SAN(m Move) string {
 	pc := p.Board[m.From]
 	t := pc.Type()
 	var b strings.Builder
+	i, castles := p.castling(m)
 	switch {
-	case t == King && m.To-m.From == 2:
+	case castles && i&1 == 0:
 		b.WriteString("O-O")
-	case t == King && m.From-m.To == 2:
+	case castles:
 		b.WriteString("O-O-O")
 	default:
 		capture := p.Board[m.To] != Empty || (t == Pawn && m.From%8 != m.To%8)

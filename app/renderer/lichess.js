@@ -282,8 +282,8 @@ function renderLichess() {
       accept.disabled = false;
     }, 'small primary');
     accept.disabled = !c.supported;
-    if (!c.supported) accept.title = 'Your engine can only play standard chess with a clock';
-    const decline = lxButton('Decline', () => lichessCommand('lichessDecline', { id: c.id, reason: c.supported ? 'generic' : 'standard' }));
+    if (!c.supported) accept.title = 'Your engine can only play standard chess or Chess960 with a clock';
+    const decline = lxButton('Decline', () => lichessCommand('lichessDecline', { id: c.id, reason: c.supported ? 'generic' : 'variant' }));
     return el('div', { className: 'lx-row' }, [
       lxWho(c.user, c.title, c.rating),
       el('span', { className: 'lx-meta', textContent: challengeMeta(c) + (c.note && c.supported ? ` · outside your settings (${c.note})` : '') }),
@@ -370,6 +370,7 @@ function rulesSummary(p) {
   const rating = rangeText(p.minRating, p.maxRating);
   if (rating) parts.push(`rated ${rating}`);
   if (p.noFromPosition) parts.push('usual start only');
+  if (p.noChess960) parts.push('no Chess960');
   return parts.join(' · ');
 }
 
@@ -396,6 +397,7 @@ function renderLichessRules(error) {
     $('#lr-humans').checked = p.humans;
     $('#lr-bots').checked = p.bots;
     $('#lr-position').checked = !p.noFromPosition;
+    $('#lr-chess960').checked = !p.noChess960;
     const num = (id, v) => { $(id).value = v || ''; };
     num('#lr-min', p.minMinutes); num('#lr-max', p.maxMinutes);
     num('#lr-inc-min', p.minIncrement); num('#lr-inc-max', p.maxIncrement);
@@ -418,6 +420,7 @@ $('#lx-rules-form').onchange = async () => {
     rated: $('#lr-rated').checked, casual: $('#lr-casual').checked,
     humans: $('#lr-humans').checked, bots: $('#lr-bots').checked,
     noFromPosition: !$('#lr-position').checked,
+    noChess960: !$('#lr-chess960').checked,
     minMinutes: +$('#lr-min').value || 0, maxMinutes: +$('#lr-max').value || 0,
     minIncrement: +$('#lr-inc-min').value || 0, maxIncrement: +$('#lr-inc-max').value || 0,
     minRating: +$('#lr-rating-min').value || 0, maxRating: +$('#lr-rating-max').value || 0,

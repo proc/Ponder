@@ -64,6 +64,7 @@ type Game struct {
 	Rated     bool
 	start     chess.Position
 	pos       chess.Position
+	variant   string // standard or chess960
 	Moves     []string
 	wtime     int64
 	btime     int64
@@ -123,6 +124,9 @@ type Server struct {
 	// Reply, when set, chooses the opponent's move in a position reached
 	// after ply moves (a UCI move; "" or an illegal one: a random move).
 	Reply func(pos chess.Position, ply int) string
+	// Chess960FEN is the start of Chess960 games, as Lichess gives it (X-FEN);
+	// by default position 0, BBQNNRKR.
+	Chess960FEN string
 	// Tablebase is the category the endgame tablebase (/tablebase/standard)
 	// gives every position ("": unknown); TablebaseAsked counts its calls.
 	Tablebase      string
@@ -554,9 +558,10 @@ func (s *Server) gameInfoLocked(g *Game) map[string]any {
 	if g.limit < 0 {
 		speed = "correspondence"
 	}
+	variant, _ := s.variantLocked(g)
 	return map[string]any{
 		"id": g.ID, "gameId": g.ID, "fullId": g.ID + "abcd", "color": color, "fen": g.pos.FEN(),
-		"rated": g.Rated, "speed": speed, "variant": map[string]string{"key": "standard", "name": "Standard"},
+		"rated": g.Rated, "speed": speed, "variant": variant,
 		"isMyTurn": (g.pos.Turn == chess.White) == g.BotWhite,
 		"status":   map[string]any{"name": g.Status},
 		"opponent": map[string]any{"id": g.Opponent.ID, "username": g.Opponent.Name, "rating": g.Opponent.Rating},
@@ -659,11 +664,12 @@ func (s *Server) streamGame(w http.ResponseWriter, r *http.Request, id string) {
 	if !g.BotWhite {
 		white, black = g.Opponent, me
 	}
+	variant, initialFen := s.variantLocked(g)
 	full := map[string]any{
 		"type": "gameFull", "id": g.ID, "rated": g.Rated, "speed": "blitz",
-		"variant": map[string]string{"key": "standard", "name": "Standard"},
+		"variant": variant,
 		"clock":   map[string]int64{"initial": int64(g.limit) * 1000, "increment": g.inc},
-		"white":   white, "black": black, "initialFen": "startpos",
+		"white":   white, "black": black, "initialFen": initialFen,
 		"state": s.stateLocked(g),
 	}
 	first := []string{line(full)}
@@ -681,10 +687,30 @@ func (s *Server) streamGame(w http.ResponseWriter, r *http.Request, id string) {
 	flushLines(w, r, ch, first)
 }
 
+func (s *Server) chess960FEN() string {
+	if s.Chess960FEN != "" {
+		return s.Chess960FEN
+	}
+	return "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1"
+}
+
+// variantLocked is a game's variant as Lichess writes it, and its initialFen.
+func (s *Server) variantLocked(g *Game) (map[string]string, string) {
+	if g.variant == "chess960" {
+		return map[string]string{"key": "chess960", "name": "Chess960"}, s.chess960FEN()
+	}
+	return map[string]string{"key": "standard", "name": "Standard"}, "startpos"
+}
+
 func (s *Server) startGameLocked(c *challenge, botWhite bool, opp user) *Game {
 	g := &Game{ID: c.ID, BotWhite: botWhite, Opponent: opp, Rated: c.Rated, Status: "started",
 		wtime: int64(c.limit) * 1000, btime: int64(c.limit) * 1000, inc: int64(c.inc) * 1000, limit: c.limit}
 	g.start, _ = chess.ParseFEN(chess.StartFEN)
+	if c.variant == "chess960" {
+		g.variant = c.variant
+		g.start, _ = chess.ParseFEN(s.chess960FEN())
+		g.start.Chess960 = true
+	}
 	g.pos = g.start
 	s.games[g.ID] = g
 	s.broadcastLocked(map[string]any{"type": "gameStart", "game": s.gameInfoLocked(g)})

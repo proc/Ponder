@@ -8,7 +8,7 @@ Your engine can play on [Lichess](https://lichess.org) through the [Bot API](htt
 2. Paste it in **Settings → Lichess**, choose the engine and press **Connect**. The token is encrypted with the system keychain when available and never shown again.
 3. If needed, press **Upgrade to Bot account** and confirm. This cannot be undone.
 
-Connecting answers no challenge by itself. Games the bot account is already playing when you connect are taken over: your engine goes on from the position and clock they stand at, moves at once when it is its turn, and the game shows on the board (with several, the one where it is your engine's move). The same happens after a lost connection comes back, for games that started meanwhile; games your engine was playing simply go on. Correspondence and variant games are left alone. Apart from those, your engine plays the games you start here (**Accept**, or a challenge you send). A game started elsewhere while connected (by another program, say) is listed as *Not played* with **Play** to hand it to the engine. Disconnecting mid-game resigns the games your engine plays, after asking.
+Connecting answers no challenge by itself. Games the bot account is already playing when you connect are taken over: your engine goes on from the position and clock they stand at, moves at once when it is its turn, and the game shows on the board (with several, the one where it is your engine's move). The same happens after a lost connection comes back, for games that started meanwhile; games your engine was playing simply go on. Correspondence games and variants other than Chess960 are left alone. Apart from those, your engine plays the games you start here (**Accept**, or a challenge you send). A game started elsewhere while connected (by another program, say) is listed as *Not played* with **Play** to hand it to the engine. Disconnecting mid-game resigns the games your engine plays, after asking.
 
 ### Several accounts
 
@@ -25,12 +25,12 @@ Challenges to your bot (or your own account) are listed in the tab and float up 
 
 **Accept automatically** (off after every connect) accepts challenges matching the **Auto-accept rules** and declines the rest with the matching reason. The rules set:
 
-- speeds (UltraBullet to Classical), rated and casual, people and bots, set-up positions;
+- speeds (UltraBullet to Classical), rated and casual, people and bots, set-up positions, Chess960;
 - minutes and increment, and challenger rating (from – to; unrated challengers pass).
 
 A challenge that would go over **Games at once** is declined with "later".
 
-An empty limit means any; changes apply at once, and rules that would decline everything are flagged. Variants and correspondence are always declined.
+An empty limit means any; changes apply at once, and rules that would decline everything are flagged. Chess960 is played when the engine has a `UCI_Chess960` option (Ponder sets it for each game, whatever the engine's saved options say); other variants and correspondence are always declined.
 
 ## Challenging
 
@@ -54,7 +54,7 @@ You can challenge any player or online bot (time, increment, colour, rated). One
 - **Skip bots that declined** – like lichess-bot's `challenge_filter`, for a day (until Ponder closes): *Never*; *Always* (`coarse`: a bot that declined is not challenged again); or *Only what it declined* (`fine`: that speed for "too fast", "too slow" or "time control", rated or casual for those, anything for other reasons; after its hour of rest).
 - **Never challenge** – comma-separated bot names (lichess-bot's `block_list`).
 
-With **Random clock** or **Rated: Random**, each challenge picks its settings at random, as lichess-bot's matchmaking does, and the challenges window shows the picked clock and mode with "picked at random". Ponder's engine plays standard chess with a clock only, so there is no `challenge_variant` or `challenge_days` (correspondence) setting.
+With **Random clock** or **Rated: Random**, each challenge picks its settings at random, as lichess-bot's matchmaking does, and the challenges window shows the picked clock and mode with "picked at random". Challenges you send are standard chess with a clock (Chess960 is played only when challenged), so there is no `challenge_variant` or `challenge_days` (correspondence) setting.
 
 A bot that declines or does not answer in 30 seconds is replaced by another, at most one challenge a minute, until one accepts. Each bot is challenged once: one that declines or does not answer, or whose challenge fails, is not challenged again for an hour, at any clock, whatever **Skip bots that declined** says, and even if you stop and start again. Asking again would only bring another decline, and Lichess limits how many challenges a bot may send. A bot that accepts may be challenged again for the next game. Only a challenge Lichess refuses with "too many requests" does not count, since it never reached the bot. When every bot that fits has been challenged, the challenger says when the first can be asked again, and meanwhile challenges any new bot that comes online. **Stop** ends it. **Games** keeps it going until that many games have started (0: until **Stop**), holding back only while **Games at once** is full; it can start while your engine plays.
 

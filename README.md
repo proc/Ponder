@@ -62,6 +62,6 @@ Packaging for other systems, signing and the code layout are in
 
 ## Not included yet
 
-Chess960, and signed installers.
+Chess960 outside Lichess bot games, and signed installers.
 
 Type `nyan` (or `veridis`) anywhere outside a text box for a surprise.

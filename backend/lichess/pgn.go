@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"board/backend/chess"
 	"board/backend/game"
 	"board/backend/pgn"
 )
@@ -48,6 +49,9 @@ func gamePGN(rated bool, speed, site string, white, black pgnPlayer, initial, in
 	}
 	if reason != "" {
 		tags = append(tags, pgn.Tag{Name: "Termination", Value: reason})
+	}
+	if p, err := chess.ParseFEN(startFEN); err == nil && p.Chess960 {
+		tags = append(tags, pgn.Tag{Name: "Variant", Value: "Chess960"})
 	}
 	return game.FormatPGN(tags, startFEN, moves, result)
 }

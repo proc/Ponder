@@ -216,7 +216,7 @@ func TestDeclineUnsupportedAndPolicy(t *testing.T) {
 	h.fake.Challenge("Slow", false, false, 3600, 0, "random", "standard")
 	h.fake.Challenge("Robot", true, false, 60, 0, "random", "standard")
 	deadline := time.Now().Add(5 * time.Second)
-	want := []string{"decline-reason standard", "decline-reason timeControl", "decline-reason casual", "decline-reason tooSlow", "decline-reason noBot"}
+	want := []string{"decline-reason variant", "decline-reason timeControl", "decline-reason casual", "decline-reason tooSlow", "decline-reason noBot"}
 	for {
 		calls := strings.Join(h.fake.Calls(), "\n")
 		missing := ""
@@ -271,6 +271,8 @@ func TestPolicyGameTypes(t *testing.T) {
 		{"rating unknown", with(func(p *Policy) { p.MinRating = 1800 }), ch(180, 0, 0, "standard"), ""},
 		{"from position", base, ch(180, 0, 1500, "fromPosition"), ""},
 		{"no from position", with(func(p *Policy) { p.NoFromPosition = true }), ch(180, 0, 1500, "fromPosition"), "standard"},
+		{"chess960", base, ch(180, 0, 1500, "chess960"), ""},
+		{"no chess960", with(func(p *Policy) { p.NoChess960 = true }), ch(180, 0, 1500, "chess960"), "standard"},
 	} {
 		b := NewBot(Hooks{})
 		b.cfg.Policy = tc.policy

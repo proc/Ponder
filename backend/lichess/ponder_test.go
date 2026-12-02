@@ -1,6 +1,7 @@
 package lichess
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,13 @@ import (
 // engine was sent from its first position on.
 func ponderGame(t *testing.T, ponder bool, reply func(sorted []string, ply int) string, want ...string) []string {
 	t.Helper()
+	return scriptedGame(t, ponder, "standard", "", reply, want...)
+}
+
+// scriptedGame is ponderGame in a variant, from start (the fake's initialFen
+// for Chess960; "" for its default).
+func scriptedGame(t *testing.T, ponder bool, variant, start string, reply func(sorted []string, ply int) string, want ...string) []string {
+	t.Helper()
 	dir := t.TempDir()
 	engine := filepath.Join(dir, "ponderengine")
 	if out, err := exec.Command("go", "build", "-o", engine, "./testdata/ponderengine").CombinedOutput(); err != nil {
@@ -32,6 +40,7 @@ func ponderGame(t *testing.T, ponder bool, reply func(sorted []string, ply int) 
 	h.cfg.Engine = EngineConfig{Name: "Ponder Tester", Path: engine}
 	h.cfg.Ponder = ponder
 	h.fake.Delay = 150 * time.Millisecond
+	h.fake.Chess960FEN = start
 	h.fake.Reply = func(pos chess.Position, ply int) string {
 		var moves []string
 		for _, m := range pos.LegalMoves() {
@@ -45,7 +54,7 @@ func ponderGame(t *testing.T, ponder bool, reply func(sorted []string, ply int) 
 		t.Fatal(err)
 	}
 	h.waitListening()
-	id := h.fake.Challenge("Alice", false, false, 120, 1, "black", "standard")
+	id := h.fake.Challenge("Alice", false, false, 120, 1, "black", variant)
 	h.waitFor("game start", func(s Status) bool { return len(s.Games) == 1 })
 
 	sent := func() []string {
@@ -71,7 +80,8 @@ func ponderGame(t *testing.T, ponder bool, reply func(sorted []string, ply int) 
 	deadline := time.Now().Add(15 * time.Second)
 	for !follows(sent()) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the engine was never sent %q in order; it was sent:\n%s", want, strings.Join(sent(), "\n"))
+			data, _ := os.ReadFile(log)
+			t.Fatalf("the engine was never sent %q in order; it was sent:\n%s\nstatus: %+v", want, data, h.bot.Status().Games)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -84,6 +94,9 @@ func ponderGame(t *testing.T, ponder bool, reply func(sorted []string, ply int) 
 	data, _ := os.ReadFile(log)
 	if on := strings.Contains(string(data), "setoption name Ponder value true"); on != ponder {
 		t.Errorf("Ponder option set: %v, want %v", on, ponder)
+	}
+	if c960 := fmt.Sprintf("setoption name UCI_Chess960 value %v", variant == "chess960"); !strings.Contains(string(data), c960) {
+		t.Errorf("the engine was not sent %q", c960)
 	}
 	return lines
 }
@@ -279,4 +292,23 @@ func TestSearchInfoInRealTime(t *testing.T) {
 	if got := take(); len(got) != 0 {
 		t.Fatalf("sent for a game not shown: %+v", got)
 	}
+}
+
+func TestChess960Game(t *testing.T) {
+	// White's a-file cannot move, so the engine's first move (the one that
+	// sorts first) is castling queenside, written king onto rook. The
+	// opponent then castles kingside the same way.
+	const start = "1r4kr/p7/8/8/p7/P7/PP6/RK6 w Qk - 0 1"
+	const shredder = "position fen 1r4kr/p7/8/8/p7/P7/PP6/RK6 w Ah - 0 1"
+	reply := func(sorted []string, ply int) string {
+		if ply == 1 {
+			return "g8h8"
+		}
+		return sorted[0]
+	}
+	lines := scriptedGame(t, false, "chess960", start, reply,
+		shredder, "go wtime",
+		shredder+" moves b1a1 g8h8", "go wtime",
+	)
+	t.Log("\n" + strings.Join(lines, "\n"))
 }

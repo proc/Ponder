@@ -1,6 +1,9 @@
 package chess
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func perft(p Position, depth int) int {
 	if depth == 0 {
@@ -79,5 +82,68 @@ func TestMaterial(t *testing.T) {
 		if got := p.InsufficientMaterial(); got != c.dead {
 			t.Errorf("InsufficientMaterial(%q) = %v, want %v", c.fen, got, c.dead)
 		}
+	}
+}
+
+func TestPerft960(t *testing.T) {
+	for _, c := range perft960 {
+		p, err := ParseFEN(c.fen)
+		if err != nil {
+			t.Fatalf("%s: %v", c.fen, err)
+		}
+		if p.Chess960 == strings.Contains(c.fen, " KQ") {
+			t.Errorf("%s: Chess960 %v", c.fen, p.Chess960)
+		}
+		for d, want := range c.nodes {
+			if testing.Short() && d >= 3 {
+				break
+			}
+			if got := perft(p, d+1); got != want {
+				t.Errorf("perft(%q, %d) = %d, want %d", c.fen, d+1, got, want)
+				break
+			}
+		}
+	}
+}
+
+func TestChess960Castling(t *testing.T) {
+	// X-FEN: KQkq name the outermost rooks; written back as files.
+	p, err := ParseFEN("bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w KQkq - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Chess960 || p.FEN() != "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1" {
+		t.Fatalf("got %q (960 %v)", p.FEN(), p.Chess960)
+	}
+	// The standard start stays standard unless it is marked Chess960.
+	s, _ := ParseFEN(StartFEN)
+	if s.Chess960 || s.FEN() != StartFEN {
+		t.Fatalf("standard start: %q", s.FEN())
+	}
+	s.Chess960 = true
+	if s.FEN() != "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1" {
+		t.Fatalf("standard start as 960: %q", s.FEN())
+	}
+	// King g1 and rook h1 castle king onto rook; the king may stay put.
+	p, _ = ParseFEN("4k3/8/8/8/8/8/8/R5KR w HA - 0 1")
+	for _, c := range []struct{ uci, san, fen string }{
+		{"g1h1", "O-O", "4k3/8/8/8/8/8/8/R4RK1 b - - 1 1"},
+		{"g1a1", "O-O-O", "4k3/8/8/8/8/8/8/2KR3R b - - 1 1"},
+	} {
+		m, err := p.ParseUCIMove(c.uci)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if san := p.SAN(m); san != c.san {
+			t.Errorf("%s: SAN %q, want %q", c.uci, san, c.san)
+		}
+		if n := p.Make(m); n.FEN() != c.fen {
+			t.Errorf("%s: %q, want %q", c.uci, n.FEN(), c.fen)
+		}
+	}
+	// A rook move gives up only its own right.
+	m, _ := p.ParseUCIMove("h1h2")
+	if n := p.Make(m); n.FEN() != "4k3/8/8/8/8/8/7R/R5K1 b A - 1 1" {
+		t.Errorf("rook move: %q", n.FEN())
 	}
 }

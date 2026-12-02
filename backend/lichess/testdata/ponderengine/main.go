@@ -71,6 +71,7 @@ func main() {
 			say("id name Ponder Tester")
 			say("option name Ponder type check default false")
 			say("option name UCI_ShowWDL type check default false")
+			say("option name UCI_Chess960 type check default false")
 			say("uciok")
 		case "setoption":
 			// Win/draw/loss chances once asked for: always 600/300/100,

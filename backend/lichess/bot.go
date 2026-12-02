@@ -44,6 +44,8 @@ type Policy struct {
 	MaxRating int `json:"maxRating,omitempty"`
 	// Decline games that start from a set-up position.
 	NoFromPosition bool `json:"noFromPosition,omitempty"`
+	// Decline Chess960 games.
+	NoChess960 bool `json:"noChess960,omitempty"`
 }
 
 // Speeds are Lichess's speeds with a clock, fastest first.
@@ -470,15 +472,20 @@ func (b *Bot) loadOngoing(ctx context.Context, gen int, client *Client) {
 	}
 }
 
-// engineCanPlay says whether the engine can play a game: standard chess
-// (or from a position) with a clock.
-func engineCanPlay(g *GameInfo) bool {
-	switch g.Variant.Key {
-	case "", "standard", "fromPosition":
-	default:
-		return false
+// playableVariant says whether the bot plays a variant: standard chess,
+// from a position, or Chess960 (the engine is told with UCI_Chess960).
+func playableVariant(key string) bool {
+	switch key {
+	case "", "standard", "fromPosition", "chess960":
+		return true
 	}
-	return g.Speed != "correspondence"
+	return false
+}
+
+// engineCanPlay says whether the engine can play a game: a playable variant
+// with a clock.
+func engineCanPlay(g *GameInfo) bool {
+	return playableVariant(g.Variant.Key) && g.Speed != "correspondence"
 }
 
 func (b *Bot) onEvent(ctx context.Context, gen int, e Event) {
@@ -640,8 +647,8 @@ func (b *Bot) committedLocked(except string) int {
 // Without policy, only what the engine cannot play counts.
 func (b *Bot) declineReason(ch *Challenge, policy bool) string {
 	switch {
-	case ch.Variant.Key != "standard" && ch.Variant.Key != "fromPosition" && ch.Variant.Key != "":
-		return "standard"
+	case !playableVariant(ch.Variant.Key):
+		return "variant"
 	case ch.TimeControl.Type != "clock":
 		return "timeControl"
 	}
@@ -668,6 +675,8 @@ func (b *Bot) declineReason(ch *Challenge, policy bool) string {
 	case !ch.Rated && !p.Casual:
 		return "rated"
 	case p.NoFromPosition && ch.Variant.Key == "fromPosition":
+		return "standard"
+	case p.NoChess960 && ch.Variant.Key == "chess960":
 		return "standard"
 	case minutes < p.MinMinutes:
 		return "tooFast"
@@ -1230,7 +1239,8 @@ func newRunner(b *Bot, id string, info *GameInfo) *runner {
 	}
 	r.rated, r.speed = info.Rated, info.Speed
 	r.start, _ = chess.ParseFEN(chess.StartFEN)
-	r.pos, r.startFEN = r.start, chess.StartFEN
+	r.start.Chess960 = info.Variant.Key == "chess960"
+	r.pos, r.startFEN = r.start, r.start.FEN()
 	return r
 }
 
@@ -1349,9 +1359,25 @@ func (r *runner) startEngine(cfg EngineConfig) error {
 	}
 	// Its options first, as it is loaded; Ponder is set below. Engines that
 	// can give their win/draw/loss chances are asked to, for its window.
-	if err := eng.ApplyOptions(uci.WithWDL(eng.Options, cfg.Options), "Ponder"); err != nil {
+	if err := eng.ApplyOptions(uci.WithWDL(eng.Options, cfg.Options), "Ponder", "UCI_Chess960"); err != nil {
 		eng.Quit()
 		return err
+	}
+	// UCI_Chess960 follows the game, whatever the engine's saved options say:
+	// it changes how castling is written.
+	r.b.mu.Lock()
+	c960 := r.start.Chess960
+	r.b.mu.Unlock()
+	has960 := false
+	for _, o := range eng.Options {
+		if strings.EqualFold(o.Name, "UCI_Chess960") {
+			eng.SetOption(o.Name, fmt.Sprint(c960))
+			has960 = true
+		}
+	}
+	if c960 && !has960 {
+		eng.Quit()
+		return errors.New("the engine does not play Chess960 (it has no UCI_Chess960 option)")
 	}
 	// An engine that can ponder says so with a Ponder option; setting it
 	// tells the engine it will be asked to (it manages its time for it).
@@ -1401,7 +1427,7 @@ func (b *Bot) UpdateEngineOptions(path string, args []string, opts map[string]st
 			continue
 		}
 		n++
-		cmds := uci.OptionCommands(r.eng.OptionChanges(uci.WithWDL(r.eng.Options, opts), "Ponder"))
+		cmds := uci.OptionCommands(r.eng.OptionChanges(uci.WithWDL(r.eng.Options, opts), "Ponder", "UCI_Chess960"))
 		if len(cmds) == 0 {
 			continue
 		}
@@ -1465,6 +1491,8 @@ func (r *runner) onGameEvent(e GameEvent) {
 			fen = chess.StartFEN
 		}
 		if p, err := chess.ParseFEN(fen); err == nil {
+			// Chess960 castles king onto rook even from the usual start.
+			p.Chess960 = p.Chess960 || e.Variant.Key == "chess960"
 			r.start, r.startFEN = p, p.FEN()
 		}
 		b.mu.Unlock()
@@ -1490,7 +1518,7 @@ func (r *runner) onGameEvent(e GameEvent) {
 // to rook (e1h1), as in Chess960 notation.
 func parseMove(pos *chess.Position, s string) (chess.Move, error) {
 	m, err := pos.ParseUCIMove(s)
-	if err == nil || len(s) != 4 {
+	if err == nil || len(s) != 4 || pos.Chess960 {
 		return m, err
 	}
 	from, to := s[:2], s[2:]

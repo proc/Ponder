@@ -639,6 +639,7 @@
                     <span class="lx-rules-label">Start</span>
                     <span class="lx-rules-opts">
                       <label class="check" title="Games that start from a position the challenger set up, rather than the usual one"><input type="checkbox" id="lr-position"> Set-up positions too</label>
+                      <label class="check" title="Chess960 (Fischer Random): the back-rank pieces start shuffled. The engine needs a UCI_Chess960 option."><input type="checkbox" id="lr-chess960"> Chess960</label>
                     </span>
                     <label class="lx-rules-label" for="lr-min">Minutes</label>
                     <span class="lx-rules-opts"><input type="number" id="lr-min" min="0" max="180" step="0.25" aria-label="Minutes, at least"> to <input type="number" id="lr-max" min="0" max="180" step="0.25" aria-label="Minutes, at most"></span>
@@ -647,7 +648,7 @@
                     <label class="lx-rules-label" for="lr-rating-min">Their rating</label>
                     <span class="lx-rules-opts"><input type="number" id="lr-rating-min" min="0" max="4000" step="50" aria-label="Challenger's rating, at least"> to <input type="number" id="lr-rating-max" min="0" max="4000" step="50" aria-label="Challenger's rating, at most"></span>
                   </form>
-                  <p class="hint">An empty or 0 limit means any. Challenges that do not match are declined with the reason; variants and correspondence games are always declined. The rules only act while <b>Accept automatically</b> is on.</p>
+                  <p class="hint">An empty or 0 limit means any. Challenges that do not match are declined with the reason; other variants and correspondence games are always declined. The rules only act while <b>Accept automatically</b> is on.</p>
                   <p class="error" id="lx-rules-error" hidden></p>
                 </details>
                   <div id="lx-incoming" class="lx-list"></div>
