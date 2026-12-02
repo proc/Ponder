@@ -32,12 +32,18 @@ const ec = {
   editing: '',
   // How chatty it is about what happens in the game: quiet, normal, chatty.
   chatty: 'normal',
+  // The personality presets as the user has changed them, and their own
+  // (ECD.presetsOf), and the preset being changed in the settings ('' none).
+  presets: {},
+  presetEdit: '',
   games: new Map(), // game id -> { count, at, busy }
   recent: [],       // when the last messages were made, all games together
   note: '',
 };
 try {
   const saved = JSON.parse(localStorage.getItem('engineChat') ?? '{}') ?? {};
+  // First: a personality may be one of the user's own presets.
+  ec.presets = ECD.setPresets(saved.presets);
   ec.on = Boolean(saved.on);
   if (ECD.EVERY.includes(+saved.every)) ec.every = +saved.every;
   // An old setting kept one string (persona): a name or a few words on its character.
@@ -45,7 +51,7 @@ try {
   if (ECD.CHATTY.includes(saved.chatty)) ec.chatty = saved.chatty;
   for (const [path, p] of Object.entries(saved.personas ?? {})) if (path) ec.personas[path] = ECD.characterOf(p);
 } catch { /* as new */ }
-const saveEngineChat = () => { try { localStorage.setItem('engineChat', JSON.stringify({ on: ec.on, every: ec.every, ...ec.persona, chatty: ec.chatty, personas: ec.personas })); } catch { /* not kept */ } };
+const saveEngineChat = () => { try { localStorage.setItem('engineChat', JSON.stringify({ on: ec.on, every: ec.every, ...ec.persona, chatty: ec.chatty, personas: ec.personas, presets: ec.presets })); } catch { /* not kept */ } };
 // Who the engine of a game is in the chat: its own personality, else the one for every engine.
 const ecPersonaOf = (m) => (m?.enginePath && ec.personas[m.enginePath]) || ec.persona;
 
@@ -369,7 +375,8 @@ function renderEngineChat() {
   $('#ec-on').checked = ec.on;
   $('#ec-every').value = String(ec.every);
   $('#ec-chatty').value = ec.chatty;
-  for (const id of ['#ec-every', '#ec-chatty', '#ec-for', '#ec-name', '#ec-style', '#ec-custom', '#ec-for-reset']) $(id).disabled = !ec.on;
+  // The personalities can be set (and previewed) with engine chat off too.
+  for (const id of ['#ec-every', '#ec-chatty']) $(id).disabled = !ec.on;
   const shown = ecShown();
   const forSel = $('#ec-for');
   for (const o of forSel.options) if (o.value) o.textContent = `${o.dataset.name}${ec.personas[o.value] ? ' (its own)' : ''}`;
@@ -378,6 +385,7 @@ function renderEngineChat() {
   const name = $('#ec-name');
   if (document.activeElement !== name && name.value !== shown.name) name.value = shown.name;
   $('#ec-style').value = shown.style;
+  renderEcPreset(shown);
   const custom = $('#ec-custom');
   custom.closest('.cm-row').hidden = shown.style !== 'custom';
   if (document.activeElement !== custom && custom.value !== shown.custom) custom.value = shown.custom;
@@ -417,13 +425,100 @@ $('#ec-for').onchange = (e) => { ec.editing = e.target.value; renderEngineChat()
 $('#ec-for').addEventListener('focus', ecFillEngines);
 $('#ec-for-reset').onclick = () => { delete ec.personas[ec.editing]; saveEngineChat(); renderEngineChat(); };
 ecFillEngines();
-// The personalities to choose from, then a random one each message, then the user's own.
-for (const [key, s] of [...Object.entries(ECD.STYLES), ['random', { label: 'Random, a new one each message' }], ['custom', { label: 'Your own…' }]]) {
-  const o = document.createElement('option');
-  o.value = key;
-  o.textContent = s.label;
-  $('#ec-style').append(o);
+// The personalities to choose from: the presets (the built-in ones, as
+// changed, then the user's own), then a random one each message, then one
+// written for this engine alone.
+function ecFillStyles() {
+  const opts = [];
+  for (const key of ECD.styleKeys()) {
+    const s = ECD.styleOf(key);
+    opts.push(Object.assign(document.createElement('option'), { value: key, textContent: `${s.label}${s.edited ? ' (edited)' : ''}` }));
+  }
+  for (const [value, textContent] of [['random', 'Random, a new one each message'], ['custom', 'Your own…']]) {
+    opts.push(Object.assign(document.createElement('option'), { value, textContent }));
+  }
+  $('#ec-style').replaceChildren(...opts);
+  $('#ec-style').value = ecShown().style;
 }
+ecFillStyles();
+
+// --- Changing the presets ------------------------------------------------
+// A preset's name and words can be changed (every engine with it talks the
+// new way, the preview too), a built-in one put back as it was, and the
+// user's own made and deleted. Kept with engine chat's settings as they are
+// typed. Whatever a preset says, the prompts keep the facts, the limits and
+// the politeness rules.
+function ecSetPreset(key, patch) {
+  const cur = ECD.styleOf(key);
+  if (!cur) return;
+  ec.presets = ECD.setPresets({ ...ec.presets, [key]: { label: cur.label, text: cur.text, ...patch } });
+  saveEngineChat();
+  ecFillStyles();
+}
+function renderEcPreset(shown) {
+  const s = ECD.styleOf(shown.style);
+  // The preset being changed stays open only while it is the one shown.
+  if (ec.presetEdit && ec.presetEdit !== shown.style) ec.presetEdit = '';
+  $('#ec-style-edit').hidden = !s;
+  $('#ec-style-edit').setAttribute('aria-expanded', String(Boolean(ec.presetEdit)));
+  $('#ec-style-new').disabled = Object.keys(ec.presets).filter((k) => ECD.styleOf(k)?.own).length >= ECD.PRESETS_MAX;
+  $('#ec-preset').hidden = !(s && ec.presetEdit);
+  if (!s || !ec.presetEdit) return;
+  const label = $('#ec-preset-label');
+  if (document.activeElement !== label && label.value !== s.label) label.value = s.label;
+  const text = $('#ec-preset-text');
+  if (document.activeElement !== text && text.value !== s.text) text.value = s.text;
+  $('#ec-preset-reset').hidden = !(s.builtin && s.edited);
+  $('#ec-preset-delete').hidden = !s.own;
+  $('#ec-preset-note').textContent = s.own ? 'Your own personality' : s.edited ? 'Changed from the built-in one' : 'Built in';
+}
+$('#ec-style-edit').onclick = () => {
+  const key = ecShown().style;
+  ec.presetEdit = ec.presetEdit === key ? '' : key;
+  renderEngineChat();
+  if (ec.presetEdit) $('#ec-preset-text').focus();
+};
+$('#ec-style-new').onclick = () => {
+  const from = ECD.styleOf(ecShown().style);
+  const key = ECD.newPresetKey();
+  ec.presets = ECD.setPresets({ ...ec.presets, [key]: { label: from ? `My ${from.label.toLowerCase()}` : 'My personality', text: from?.text ?? ecShown().custom ?? '' } });
+  ecEdited().style = key;
+  ec.presetEdit = key;
+  saveEngineChat();
+  ecFillStyles();
+  renderEngineChat();
+  $('#ec-preset-label').focus();
+  $('#ec-preset-label').select?.();
+};
+$('#ec-preset-label').oninput = (e) => { ecSetPreset(ec.presetEdit, { label: e.target.value }); renderEngineChat(); };
+$('#ec-preset-text').oninput = (e) => { ecSetPreset(ec.presetEdit, { text: e.target.value }); renderEngineChat(); };
+// Left empty: the name or words go back to the built-in ones (an own one keeps its name).
+for (const id of ['#ec-preset-label', '#ec-preset-text']) $(id).addEventListener('blur', () => renderEngineChat());
+$('#ec-preset-reset').onclick = () => {
+  const rest = { ...ec.presets };
+  delete rest[ec.presetEdit];
+  ec.presets = ECD.setPresets(rest);
+  saveEngineChat();
+  ecFillStyles();
+  // Shown as built, even in a box still being typed in.
+  const s = ECD.styleOf(ec.presetEdit);
+  $('#ec-preset-label').value = s.label;
+  $('#ec-preset-text').value = s.text;
+  renderEngineChat();
+};
+$('#ec-preset-delete').onclick = () => {
+  const key = ec.presetEdit;
+  const rest = { ...ec.presets };
+  delete rest[key];
+  ec.presets = ECD.setPresets(rest);
+  // Engines that had it talk as the friendly one.
+  for (const p of [ec.persona, ...Object.values(ec.personas)]) if (p.style === key) p.style = 'friendly';
+  ec.presetEdit = '';
+  saveEngineChat();
+  ecFillStyles();
+  renderEngineChat();
+};
+$('#ec-preset-done').onclick = () => { ec.presetEdit = ''; renderEngineChat(); $('#ec-style-edit').focus(); };
 $('#ec-name').oninput = (e) => { ecEdited().name = e.target.value.slice(0, ECD.NAME_MAX); saveEngineChat(); renderEngineChat(); };
 $('#ec-style').onchange = (e) => {
   const p = ecEdited();
@@ -434,9 +529,98 @@ $('#ec-style').onchange = (e) => {
 };
 $('#ec-custom').oninput = (e) => { ecEdited().custom = e.target.value.slice(0, ECD.CUSTOM_MAX); saveEngineChat(); };
 // Typing stays in the boxes: letters are not shortcuts here.
-for (const id of ['#ec-name', '#ec-custom']) {
+for (const id of ['#ec-name', '#ec-custom', '#ec-preset-label', '#ec-preset-text']) {
   $(id).addEventListener('keydown', (e) => { if (e.key === 'Escape') e.target.blur(); e.stopPropagation(); });
 }
+
+// --- Preview: the personality in made-up moments of a game -----------------
+// The AI writes what the engine would say at a few made-up moments (a
+// greeting, a blunder, winning, losing, a drawish endgame, its figures, an
+// answer, its last message), from the name and personality shown, with the
+// same prompts, cap and limit as in a game. Asked one at a time; shown as
+// they come. Nothing is posted anywhere. Clicked again while it runs: stops.
+const ecPv = { run: 0, busy: false, items: [], head: '', error: '', channel: '' };
+const ecPvEngine = () => (ec.editing ? [...$('#ec-for').options].find((o) => o.value === ec.editing)?.dataset.name ?? '' : '');
+function ecPvLabel(persona) {
+  const c = ECD.characterOf(persona);
+  const style = c.style === 'custom' ? 'your own personality' : c.style === 'random' ? 'a random personality' : ECD.styleOf(c.style)?.label ?? c.style;
+  return `${c.name || ecPvEngine() || 'The engine'}, ${style}`;
+}
+function renderEcPreview() {
+  const box = $('#ec-preview');
+  const btn = $('#ec-preview-run');
+  btn.textContent = ecPv.busy ? 'Stop' : 'Preview';
+  btn.setAttribute('aria-pressed', String(ecPv.busy));
+  box.hidden = !ecPv.items.length && !ecPv.error;
+  const rows = [];
+  if (ecPv.head && ecPv.items.length) rows.push(el('div', { className: 'ec-pv-head', textContent: ecPv.head }));
+  for (const it of ecPv.items) {
+    const kids = [el('span', { className: 'ec-pv-label', textContent: it.label })];
+    if (it.text) {
+      kids.push(el('span', { className: 'ec-pv-text', textContent: it.text }));
+      const posts = ECD.split(it.text).length;
+      kids.push(el('span', { className: 'ec-pv-meta', textContent: `${[...it.text].length} characters, ${posts} post${posts === 1 ? '' : 's'} in the chat${it.cut ? ' (cut to fit)' : ''}` }));
+    } else if (it.state === 'waiting') kids.push(el('span', { className: 'ec-pv-text waiting', textContent: 'Writing…' }));
+    else if (it.state === 'empty') kids.push(el('span', { className: 'ec-pv-text waiting', textContent: 'The model gave an empty answer.' }));
+    else if (it.state === 'stopped') kids.push(el('span', { className: 'ec-pv-text waiting', textContent: 'Stopped.' }));
+    else continue; // not asked yet
+    rows.push(el('div', { className: 'ec-pv-item' }, kids));
+  }
+  if (ecPv.error) rows.push(el('p', { className: 'ec-pv-error', textContent: ecPv.error }));
+  box.replaceChildren(...rows);
+}
+async function ecPreview() {
+  if (ecPv.busy) { // stop
+    ecPv.run++;
+    ecPv.busy = false;
+    for (const it of ecPv.items) if (it.state === 'waiting') it.state = 'stopped';
+    Promise.resolve(api.ai?.chatCancel?.(ecPv.channel)).catch(() => {});
+    renderEcPreview();
+    return;
+  }
+  const run = ++ecPv.run;
+  ecPv.error = '';
+  if (!api.ai?.chat) {
+    ecPv.items = [];
+    ecPv.head = '';
+    ecPv.error = 'There is no AI in this build of the app.';
+    renderEcPreview();
+    return;
+  }
+  const persona = ECD.characterOf(ecShown());
+  const scenes = ECD.previewScenes(persona, ecPvEngine());
+  ecPv.head = `${ecPvLabel(persona)}, against a made-up opponent:`;
+  ecPv.items = scenes.map((s) => ({ key: s.key, label: s.label, state: '' }));
+  ecPv.busy = true;
+  renderEcPreview();
+  for (const [i, s] of scenes.entries()) {
+    if (run !== ecPv.run) return;
+    const it = ecPv.items[i];
+    it.state = 'waiting';
+    renderEcPreview();
+    ecPv.channel = `engine-preview:${s.key}`;
+    try {
+      const ask = (messages) => api.ai.chat(`ecp:${run}:${s.key}`, messages, ecPv.channel, { maxTokens: ECD.MAX_TOKENS });
+      const { text, cut } = await ECD.compose(ask, s.messages);
+      if (run !== ecPv.run) return;
+      it.text = text;
+      it.cut = cut;
+      it.state = text ? 'done' : 'empty';
+    } catch (err) {
+      if (run !== ecPv.run) return;
+      // The AI is not set up, or the endpoint fails: it would for every one.
+      it.state = '';
+      ecPv.items = ecPv.items.filter((x) => x.state);
+      const msg = errorText(err);
+      ecPv.error = msg === 'Stopped' ? '' : `No preview: ${msg}`;
+      break;
+    }
+  }
+  if (run !== ecPv.run) return;
+  ecPv.busy = false;
+  renderEcPreview();
+}
+$('#ec-preview-run').onclick = ecPreview;
 
 renderEngineChat();
 ecTellBackend(); // whether the AI greets in the engine's games

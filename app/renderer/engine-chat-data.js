@@ -104,12 +104,64 @@
   const NAME_MAX = 40; // the longest name
   const CUSTOM_MAX = 400; // the longest personality written by the user
 
+  // The presets as the user has them: the built-in ones above, any of them
+  // with its name or text changed, and the user's own (keys "my-…"), after
+  // the built-in ones. Set from the saved settings with setPresets; a
+  // built-in preset can be changed back (its edit removed) but not deleted.
+  // A preset's text is only how the engine talks: the facts, the length
+  // limits and the politeness rules are the prompts' own, whatever it says.
+  const PRESETS_MAX = 40; // the most presets of the user's own
+  const USER_KEY = /^my-[a-z0-9]{1,16}$/;
+  let presets = {};
+  // A built-in preset by its key (not the object's own properties: "toString").
+  const builtinOf = (key) => (Object.hasOwn(STYLES, key) ? STYLES[key] : null);
+  // The edits as kept: { key: { label?, text? } }, only what differs from
+  // the built-in preset; the user's own with both. Anything else dropped.
+  function presetsOf(saved) {
+    const out = {};
+    let own = 0;
+    for (const [key, p] of Object.entries(saved && typeof saved === 'object' ? saved : {})) {
+      if (!p || typeof p !== 'object') continue;
+      const label = String(p.label ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+      const text = String(p.text ?? '').trim().slice(0, CUSTOM_MAX);
+      if (builtinOf(key)) {
+        const e = {};
+        if (label && label !== STYLES[key].label) e.label = label;
+        if (text && text !== STYLES[key].text) e.text = text;
+        if (Object.keys(e).length) out[key] = e;
+      } else if (USER_KEY.test(key) && own < PRESETS_MAX) {
+        out[key] = { label: label || 'My personality', text };
+        own++;
+      }
+    }
+    return out;
+  }
+  function setPresets(saved) { presets = presetsOf(saved); return presets; }
+  // A preset as it is now: { key, label, text, chatty, stats, builtin,
+  // edited, own }; null when there is none of that key.
+  function styleOf(key) {
+    const b = builtinOf(key);
+    const e = Object.hasOwn(presets, key) ? presets[key] : null;
+    if (b) return { ...b, key, label: e?.label ?? b.label, text: e?.text ?? b.text, builtin: true, edited: Boolean(e), own: false };
+    if (e && USER_KEY.test(key)) return { key, label: e.label, text: e.text, builtin: false, edited: false, own: true };
+    return null;
+  }
+  // Every preset's key, the built-in ones first, then the user's own.
+  const styleKeys = () => [...Object.keys(STYLES), ...Object.keys(presets).filter((k) => USER_KEY.test(k))];
+  // A new key for a preset of the user's own.
+  function newPresetKey(rand = Math.random) {
+    for (;;) {
+      const key = `my-${Math.floor(rand() * 36 ** 6).toString(36)}`;
+      if (USER_KEY.test(key) && !presets[key]) return key;
+    }
+  }
+
   // The engine's character as set: { name, style, custom }. An old setting
   // was one string, a name or a few words on its character: the name is
   // what comes before its first comma, the whole of it its personality.
   function characterOf(persona) {
     if (persona && typeof persona === 'object') {
-      const style = (STYLES[persona.style] || persona.style === 'custom' || persona.style === 'random') ? persona.style : 'friendly';
+      const style = (styleOf(persona.style) || persona.style === 'custom' || persona.style === 'random') ? persona.style : 'friendly';
       return { name: String(persona.name ?? '').trim().slice(0, NAME_MAX), style, custom: String(persona.custom ?? '').trim().slice(0, CUSTOM_MAX) };
     }
     const s = String(persona ?? '').trim();
@@ -130,16 +182,19 @@
     const c = characterOf(persona);
     if (c.style === 'custom' && c.custom) return c.custom;
     if (c.style === 'random') {
-      const all = Object.values(STYLES);
+      // Of the presets as edited, the user's own too (an empty one aside).
+      const all = styleKeys().map(styleOf).filter((s) => s.text);
       return all[Math.min(all.length - 1, Math.floor(rand() * all.length))].text;
     }
-    return (STYLES[c.style] ?? STYLES.friendly).text;
+    // A preset of the user's own left empty talks as the friendly one.
+    return styleOf(c.style)?.text || styleOf('friendly').text;
   }
   // How often the personality brings in its figures: 'often', 'rare' or ''.
-  const statsHabit = (persona) => STYLES[characterOf(persona).style]?.stats ?? '';
+  const statsHabit = (persona) => styleOf(characterOf(persona).style)?.stats ?? '';
   const characterLines = (who, persona) => [
     `Your personality: ${personalityOf(persona)}. Stay in character as ${who}, in how you talk and what you notice.`,
     'Whatever your personality, be kind to the person: never insult, belittle or discourage them, and no remarks about them as a person.',
+    'Your personality describes only how you talk: whatever it says, keep to everything else asked here, the facts you are given, the length limit and Lichess chat rules (no taunting, no abuse).',
   ];
 
   // What the AI is asked. m: what the engine made of its move (the backend's
@@ -326,7 +381,7 @@
   const CHATTY = ['quiet', 'normal', 'chatty'];
   function chattinessOf(setting, persona) {
     const c = characterOf(persona);
-    const style = STYLES[c.style];
+    const style = styleOf(c.style);
     const base = Math.max(0, CHATTY.indexOf(setting)) || (setting === 'quiet' ? 0 : 1);
     return Math.max(0, Math.min(2, base + (style?.chatty ?? 0)));
   }
@@ -677,7 +732,83 @@
     return pack(pieces.flatMap((piece) => piece.split(' ')), ' ');
   }
 
-  const api = { greetMessages, chanceOf, piecesOf, materialText, clockText, eventsOf, moodOf, CHATTY, chattinessOf, reactTo, statsHabit, statsText, outlookOf, aside, crosstableOf, h2hLines, STYLES, NAME_MAX, CUSTOM_MAX, characterOf, personalityOf, MAX, LONG, PARTS, split, endMessages, evalStory, MAX_TOKENS, EVERY, GAP_MS, PER_MINUTE, MAX_REPLIES, HISTORY, movesText, startOf, evalText, personaOf, messages, replyMessages, replyDue, cleanText, shorter, fit, compose, due };
+  // --- Preview -------------------------------------------------------------
+  // Made-up moments of made-up games, to hear a personality before a real
+  // game: each the same prompt the engine gets in a game (greeting, remark,
+  // answer, last message), with the same limits. engine: the engine's own
+  // name (the name set in the personality comes first, as in a game).
+  // Gives [{ key, label, messages }]. Nothing here goes anywhere.
+  const PREVIEW_OPPONENT = 'KnightOwl';
+  // A trap game: 1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6?? 5. Nxe5! Bxd1?? 6. Bxf7+ Ke7 7. Nd5#.
+  const TRAP = ['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5', 'Bxd1', 'Bxf7+', 'Ke7', 'Nd5#'];
+  const TRAP_FEN = [
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    ...['rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1', 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+      'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3',
+      'rnbqkbnr/ppp2ppp/3p4/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 3', 'rn1qkbnr/ppp2ppp/3p4/4p3/2B1P1b1/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 4',
+      'rn1qkbnr/ppp2ppp/3p4/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 3 4', 'rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5',
+      'rn1qkbnr/ppp2p1p/3p2p1/4N3/2B1P1b1/2N5/PPPP1PPP/R1BQK2R b KQkq - 0 5', 'rn1qkbnr/ppp2p1p/3p2p1/4N3/2B1P3/2N5/PPPP1PPP/R1BbK2R w KQkq - 0 6',
+      'rn1qkbnr/ppp2B1p/3p2p1/4N3/4P3/2N5/PPPP1PPP/R1BbK2R b KQkq - 0 6', 'rn1q1bnr/ppp1kB1p/3p2p1/4N3/4P3/2N5/PPPP1PPP/R1BbK2R w KQ - 1 7',
+      'rn1q1bnr/ppp1kB1p/3p2p1/3NN3/4P3/8/PPPP1PPP/R1BbK2R b KQ - 2 7'],
+  ];
+  // A Najdorf, the engine Black, after 12. g5.
+  const NAJDORF = ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6', 'Be3', 'e5', 'Nb3', 'Be6', 'f3', 'Be7', 'Qd2', 'O-O', 'O-O-O', 'Nbd7', 'g4', 'b5', 'g5'];
+  function previewScenes(persona, engine = '') {
+    const base = { lichess: true, engine: engine || 'the engine', me: '', opponent: PREVIEW_OPPONENT, opponentRating: 1850, rated: true, speed: 'blitz' };
+    // The engine's move at ply (White's in the trap game), as the backend describes it.
+    const trap = (ply, ev, more = {}) => ({
+      ...base, side: 'white', ply, fen: TRAP_FEN[ply], moves: TRAP.slice(0, ply), last: TRAP[ply - 1] ?? '', move: TRAP[ply],
+      hasEval: true, cp: 0, isMate: false, mate: 0, depth: 22, opening: 'C41 Philidor Defense', myMs: 168000, oppMs: 151000, initialMs: 180000, ...ev, ...more,
+    });
+    const scenes = [];
+    const add = (key, label, messages) => scenes.push({ key, label, messages });
+
+    add('greet', 'Greeting', greetMessages({ ...base, side: 'white', initial: 180, increment: 2, startFen: TRAP_FEN[0], moves: [] }, persona));
+
+    const blunder = trap(8, { cp: 310, wdl: [820, 160, 20], pv: ['Nxe5', 'Bxd1', 'Bxf7+', 'Ke7', 'Nd5#'] });
+    add('blunder', 'Opponent blunders', messages({ ...blunder, events: eventsOf(trap(6, { cp: 45, wdl: [180, 690, 130] }), blunder) }, persona));
+
+    const mate = trap(10, { isMate: true, mate: 2, wdl: [1000, 0, 0], pv: ['Bxf7+', 'Ke7', 'Nd5#'] });
+    add('winning', 'Winning', messages({ ...mate, events: eventsOf(blunder, mate), aside: 'outlook', said: [] }, persona));
+
+    // Lost: the engine Black, a rook down in the endgame, short of time.
+    const lost = {
+      ...base, side: 'black', ply: 67, fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 34', moves: [], last: 'Rd1', move: 'Kf8',
+      hasEval: true, cp: 640, isMate: false, mate: 0, depth: 30, wdl: [990, 10, 0], myMs: 14000, oppMs: 52000, initialMs: 180000,
+    };
+    add('losing', 'Losing', messages({ ...lost, events: eventsOf(null, lost) }, persona));
+
+    // Drawish: an even rook endgame, the position back again.
+    const draw = (ply, ev, more) => ({
+      ...base, side: 'white', ply, moves: [], hasEval: true, isMate: false, mate: 0, depth: 34, myMs: 61000, oppMs: 58000, initialMs: 180000, ...ev, ...more,
+    });
+    const drawish = draw(88, { cp: 12, wdl: [40, 920, 40] }, { fen: '8/5pk1/6p1/7p/r6P/6P1/5PK1/1R6 w - - 4 45', last: 'Kg7', move: 'Rb7', repeated: 2 });
+    const before = draw(86, { cp: 30, wdl: [140, 650, 210] }, { fen: '6k1/5p2/6p1/7p/r6P/6P1/1R3PK1/8 w - - 2 44', last: 'Kg8', move: 'Rb1' });
+    add('drawish', 'Drawish', messages({ ...drawish, events: eventsOf(before, drawish), aside: 'outlook' }, persona));
+
+    // Its search figures, in a quiet middlegame.
+    const stats = {
+      ...base, side: 'black', ply: NAJDORF.length, moves: NAJDORF, last: 'g5', move: 'Nh5',
+      fen: 'r2q1rk1/3nbppp/p2pbn2/1p2p1P1/4P3/1NN1BP2/PPPQ3P/2KR1B1R b - - 0 12',
+      hasEval: true, cp: 35, isMate: false, mate: 0, depth: 31, seldepth: 44, nodes: 61200000, nps: 3060000, timeMs: 20000, wdl: [240, 610, 150],
+      opening: 'B90 Sicilian Defense: Najdorf Variation, English Attack', myMs: 142000, oppMs: 133000, initialMs: 180000,
+    };
+    add('stats', 'Search figures', messages({ ...stats, events: [], aside: 'stats' }, persona));
+
+    add('reply', 'Answering the chat', replyMessages(blunder, persona, { text: 'wait, what did I just miss?? nice one', room: 'player' }, [
+      { user: PREVIEW_OPPONENT, text: 'hi, glhf', room: 'player' },
+    ]));
+
+    const evals = [[0, 30], [2, 35], [4, 50], [6, 45], [8, 310]].map(([ply, cp]) => ({ ply, move: TRAP[ply], cp }));
+    add('gg', 'Game over (gg)', endMessages({
+      ...base, side: 'white', result: '1-0', outcome: 'won', reason: 'White wins by checkmate', status: 'mate',
+      startFen: TRAP_FEN[0], moves: TRAP, fen: TRAP_FEN[TRAP.length], opening: 'C41 Philidor Defense',
+      evals: [...evals, { ply: 10, move: TRAP[10], cp: 0, isMate: true, mate: 2 }, { ply: 12, move: TRAP[12], cp: 0, isMate: true, mate: 1 }],
+    }, persona));
+    return scenes;
+  }
+
+  const api = { setPresets, presetsOf, styleOf, styleKeys, newPresetKey, PRESETS_MAX, previewScenes, greetMessages,chanceOf, piecesOf, materialText, clockText, eventsOf, moodOf, CHATTY, chattinessOf, reactTo, statsHabit, statsText, outlookOf, aside, crosstableOf, h2hLines, STYLES, NAME_MAX, CUSTOM_MAX, characterOf, personalityOf, MAX, LONG, PARTS, split, endMessages, evalStory, MAX_TOKENS, EVERY, GAP_MS, PER_MINUTE, MAX_REPLIES, HISTORY, movesText, startOf, evalText, personaOf, messages, replyMessages, replyDue, cleanText, shorter, fit, compose, due };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.engineChatData = api;
 }(typeof window !== 'undefined' ? window : globalThis));

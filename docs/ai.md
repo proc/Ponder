@@ -246,12 +246,50 @@ It is asked not to give that line away, and not to give advice.
   answers and in the last message of the game. An older **Character**
   setting carries over: a name stays the name, and a longer description
   becomes your own personality.
+- **✎** beside the personality opens it for editing. Change its name or how
+  it talks (up to 400 characters), and every engine with that personality
+  talks the new way, the preview too. Changes are saved as you type, with
+  engine chat's settings.
+  - A changed built-in personality is marked "(edited)" in the list.
+    **Reset to default** puts back its own name and words.
+  - **+** makes a personality of your own, starting from the one shown. Yours
+    are listed after the built-in ones, and **Random** draws from them too.
+  - Built-in personalities can't be deleted, but yours can. An engine that
+    had a deleted one goes back to Friendly, and so does one left with no
+    words.
+  - A personality's text only describes how the engine talks. Whatever it
+    says, the engine is still told to keep to the facts it is given, the
+    length limits and the politeness rules.
+  - Random and **Your own…** have no ✎: Your own… is written in its own box,
+    for that engine alone.
 - **Personality of** lets each engine have its own name and personality.
   Choose an engine from the list and change its name or personality; an
   engine without its own uses those set for **Every engine**, and is marked
   "(its own)" once it has its own. The ↺ button beside the list takes an
   engine's own away again. Nothing changes for an engine
   until you give it its own.
+- **Preview** lets you hear the personality shown, with its name, before a
+  game. It works whether engine chat is on or not, and so do the name and
+  personality settings, so you can try them before turning it on. The AI writes what the
+  engine would say at a few made-up moments of a game against a made-up
+  opponent:
+  - its greeting
+  - its opponent's blunder
+  - a winning position (mate found)
+  - a lost endgame, short of time
+  - a drawish endgame with a repetition
+  - its search figures
+  - an answer to a chat message
+  - its last message after a win
+
+  The prompts, the token cap, the 400-character limit and the politeness
+  rules are the same as in a real game. Under each reply you see its length
+  and how many 140-character posts it would take. Nothing is posted to
+  Lichess. The replies come one at a time, and each is a request to your AI
+  model. Click **Stop** to cancel the rest. If the AI isn't set up, or the
+  endpoint fails, the error shows below the replies you already have, and
+  the rest aren't asked. A **Random** personality draws a different one for
+  each moment.
 - **Chattiness** (Quiet, Normal at first, Chatty) sets how often the
   engine speaks up about what happens in the game (see below). A Stoic or
   Shy engine is a step quieter, and a Cocky one, a Streamer or a

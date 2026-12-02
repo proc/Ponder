@@ -4058,3 +4058,22 @@ body.ai-off #btn-ai, body.ai-off #ai-handle, body.ai-off #ai-panel, body.ai-off 
 .ec-settings .ec-for { display: inline-flex; gap: 0.35rem; align-items: center; min-width: 0; flex: 0 1 auto; }
 .ec-settings #ec-for { min-width: 0; max-width: 13rem; }
 .ec-settings #ec-for-reset { flex: none; padding: 0.2rem 0.5rem; }
+/* Engine chat: the personality preview's sample messages. */
+.ec-settings .ec-preview { padding: 0 0 0.55rem; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.82rem; }
+.ec-settings .ec-preview[hidden] { display: none; }
+.ec-preview .ec-pv-head { color: var(--muted); font-size: 0.76rem; }
+.ec-preview .ec-pv-item { display: flex; flex-direction: column; gap: 0.12rem; }
+.ec-preview .ec-pv-label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.ec-preview .ec-pv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ec-preview .ec-pv-text.waiting { color: var(--muted); font-style: italic; }
+.ec-preview .ec-pv-meta { font-size: 0.72rem; color: var(--muted); }
+.ec-preview .ec-pv-error { color: var(--danger); margin: 0; }
+/* Engine chat: editing a personality preset. */
+.ec-settings #ec-style { min-width: 0; max-width: 13rem; }
+.ec-settings #ec-style-edit, .ec-settings #ec-style-new { flex: none; padding: 0.2rem 0.5rem; }
+.ec-settings .ec-preset { border-left: 2px solid var(--accent); padding-left: 0.6rem; margin: 0 0 0.4rem; }
+.ec-settings .ec-preset[hidden] { display: none; }
+.ec-settings #ec-preset-label { flex: 1 1 8rem; max-width: 15rem; min-width: 0; }
+.ec-settings #ec-preset-text { flex: 1; min-width: 0; resize: vertical; font: inherit; font-size: 0.82rem; }
+.ec-settings .ec-preset-foot { gap: 0.5rem; }
+.ec-settings .ec-preset-foot button[hidden] { display: none; }
