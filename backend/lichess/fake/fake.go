@@ -272,6 +272,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"classical":      map[string]any{"rating": 1500, "games": 3, "rd": 230, "prov": true},
 				"correspondence": map[string]any{"rating": 1720, "games": 41, "rd": 80},
 				"puzzle":         map[string]any{"rating": 1904, "games": 2310, "rd": 70},
+				"chess960":       map[string]any{"rating": 1400, "games": 25, "rd": 90},
 			},
 			"count":    map[string]int{"all": 1770, "rated": 1650, "win": 850, "loss": 780, "draw": 140, "playing": playing},
 			"playTime": map[string]int{"total": 1234567},
@@ -787,7 +788,8 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) bool {
 			fmt.Fprintln(w, line(map[string]any{
 				"id": strings.ToLower(b.Name), "username": b.Name, "title": "BOT", "online": true,
 				"perfs": map[string]any{"bullet": perf(b.Rating-100, 40+i*30), "blitz": perf(b.Rating, 500+i*100),
-					"rapid": perf(b.Rating+100, 200+i*10), "classical": perf(b.Rating+150, i*5)},
+					"rapid": perf(b.Rating+100, 200+i*10), "classical": perf(b.Rating+150, i*5),
+					"chess960": perf(b.Rating-300, 60+i*20)},
 				"createdAt": time.Now().Add(-time.Duration(i+1) * 400 * 24 * time.Hour).UnixMilli(),
 				"seenAt":    time.Now().Add(-time.Duration(i) * time.Minute).UnixMilli(),
 				"playTime":  map[string]int{"total": 3600 * (100 + i*50), "tv": 60 * i},
@@ -1572,6 +1574,9 @@ func (s *Server) outgoing(username string, r *http.Request) (string, error) {
 	opp := user{ID: strings.ToLower(username), Name: username, Title: "BOT", Rating: 1800}
 	c := newChallenge(s.id(), s.me(), opp, r.Form.Get("rated") == "true", limit, inc, color, r.Form.Get("variant"))
 	c.Direction = "out"
+	if c.variant != "standard" {
+		s.Log = append(s.Log, "challenge-variant "+c.variant)
+	}
 	s.pending[c.ID] = c
 	s.broadcastLocked(map[string]any{"type": "challenge", "challenge": c})
 	out := line(c)
@@ -1827,7 +1832,7 @@ func fakeRating(name, perf string) int {
 func fakeProfile(name string) map[string]any {
 	seed := fakeSeed(name)
 	perfs := map[string]any{}
-	for i, p := range []string{"bullet", "blitz", "rapid", "classical"} {
+	for i, p := range []string{"bullet", "blitz", "rapid", "classical", "chess960"} {
 		perfs[p] = map[string]any{"rating": fakeRating(name, p), "games": 50 + (seed>>uint(i))%3000, "rd": 45, "prog": seed%31 - 15}
 	}
 	win, loss, draw := 400+seed%900, 300+seed%700, 50+seed%200

@@ -29,13 +29,15 @@ const chfClock = (limit, inc) => {
   const m = limit / 60;
   return `${{ 0.25: '¼', 0.5: '½', 0.75: '¾' }[m] ?? String(+m.toFixed(1))}+${inc}`;
 };
+// A variant as challengeMeta names it: only Chess960 is said.
+const chfVariant = (v) => (v === 'chess960' ? 'Chess960' : '');
 let chfFails = 0;
 function chfFailed(who, f) {
   const key = `${who}:failed:${++chfFails}`;
   // It takes the place of those not accepted before it, as a new challenge does.
   for (const [k, old] of chf.items) if (old.who === who && old.held) { clearTimeout(old.timer); chf.items.delete(k); }
   const c = { id: key, user: f.user, title: f.title ?? '', rating: f.rating ?? 0, tc: f.limit != null ? chfClock(f.limit, f.increment ?? 0) : '',
-    rated: Boolean(f.rated), speed: f.speed ?? '', color: f.color ?? 'random' };
+    rated: Boolean(f.rated), speed: f.speed ?? '', variant: chfVariant(f.variant), color: f.color ?? 'random' };
   chf.items.set(key, { who, c, state: 'waiting', text: '' });
   chfEnd(key, 'failed', String(f.error ?? '').replace(/^Error:\s*/, ''));
   renderChallengeFloat();
@@ -48,7 +50,7 @@ function chfSeekChallenge(sc) {
   if (!it) {
     for (const [k, old] of chf.items) if (old.who === 'engine' && old.held) { clearTimeout(old.timer); chf.items.delete(k); }
     const c = { id: sc.id || key, user: sc.user, title: sc.title ?? '', rating: sc.rating ?? 0, tc: chfClock(sc.limit, sc.increment ?? 0),
-      rated: Boolean(sc.rated), speed: sc.speed ?? '', color: 'random', expiresAt: sc.answerBy || 0, picked: Boolean(sc.random) };
+      rated: Boolean(sc.rated), speed: sc.speed ?? '', variant: chfVariant(sc.variant), color: 'random', expiresAt: sc.answerBy || 0, picked: Boolean(sc.random) };
     it = { who: 'engine', c, state: 'waiting', text: '' };
     chf.items.set(key, it);
   }
@@ -133,7 +135,7 @@ function chfNow() {
   switch (seek.phase) {
     case 'waiting': {
       if (!sc) break;
-      const what = [chfClock(sc.limit, sc.increment ?? 0), sc.speed, sc.rated ? 'rated' : 'casual'].filter(Boolean).join(' ');
+      const what = [chfClock(sc.limit, sc.increment ?? 0), sc.speed, sc.rated ? 'rated' : 'casual', chfVariant(sc.variant)].filter(Boolean).join(' ');
       const since = `${chfSpan(now - sc.at)} so far`;
       const until = sc.answerBy > now ? `; withdrawn in ${chfSpan(sc.answerBy - now)} if there is no answer` : '';
       return { text: `Challenged ${sc.user} to ${what}: waiting for an answer (${since}${until}).`, kind: 'busy' };
@@ -335,7 +337,7 @@ function renderChallengeFloat() {
       el('div', { className: 'chf-line' }, [status, detail]),
       ...(failed ? [el('div', { className: 'chf-detail chf-failed', textContent: `Could not cancel: ${failed}` })] : []),
       el('div', { className: 'lx-meta chf-meta', textContent: challengeMeta(c) + (c.picked ? ' · picked at random' : ''),
-        title: c.picked ? 'The clock, and rated or casual, were picked at random from the choices in the challenge settings' : '' }),
+        title: c.picked ? 'The clock, the variant, and rated or casual, were picked at random from the choices in the challenge settings' : '' }),
     ]);
     if (game) {
       const detailEl = row.querySelector('.chf-detail');

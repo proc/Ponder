@@ -816,7 +816,7 @@ function lxSpeed() {
 const SEEK_FIELDS = { time: '#lx-seek-time', inc: '#lx-seek-inc', color: '#lx-seek-color', rated: '#lx-seek-rated',
   mode: '#lx-seek-mode', min: '#lx-seek-min', max: '#lx-seek-max', around: '#lx-seek-around',
   noProv: '#lx-seek-noprov', minGames: '#lx-seek-mingames', exclude: '#lx-seek-exclude', games: '#lx-seek-games',
-  randClock: '#lx-seek-randclock', prefer: '#lx-seek-prefer', filter: '#lx-seek-filter' };
+  randClock: '#lx-seek-randclock', prefer: '#lx-seek-prefer', filter: '#lx-seek-filter', variant: '#lx-seek-variant' };
 const speedOf = (limit, inc) => {
   const t = limit + 40 * inc;
   return t < 30 ? 'ultraBullet' : t < 180 ? 'bullet' : t < 480 ? 'blitz' : t < 1500 ? 'rapid' : 'classical';
@@ -875,6 +875,7 @@ function renderSeekForm() {
   $('#lx-seek-pick').hidden = !random;
   $('#lx-seek-speed').textContent = random ? `random: ${seekSpeed()}` : seekSpeed();
   $('#lx-seek-rated-sub').textContent = $('#lx-seek-rated').value === 'random' ? 'each challenge at random' : '';
+  $('#lx-seek-variant-sub').textContent = { chess960: 'by Chess960 ratings', random: 'each challenge at random' }[$('#lx-seek-variant').value] ?? '';
   renderSeekGames();
 }
 for (const box of Object.values(SEEK_CHIPS)) {
@@ -921,6 +922,7 @@ function seekParams() {
     noProvisional: $('#lx-seek-noprov').checked, minGames: Math.max(0, Math.round(+$('#lx-seek-mingames').value || 0)),
     exclude: $('#lx-seek-exclude').value.split(/[,\s]+/).map((n) => n.trim()).filter(Boolean),
     preference: $('#lx-seek-prefer').value, filter: $('#lx-seek-filter').value,
+    variant: $('#lx-seek-variant').value,
   };
 }
 async function startSeek(games) {
@@ -1018,9 +1020,12 @@ function renderSeek() {
   const box = $('#lx-seek-state');
   box.hidden = !on;
   if (on) {
-    const range = seek.minRating || seek.maxRating
-      ? `${seek.minRating || 'any'}–${seek.maxRating || 'any'} ${seek.speed}`
-      : `any ${seek.speed} rating`;
+    // Chess960 has one rating for every speed: the range is at that.
+    const at = seek.variant === 'chess960' ? 'Chess960' : seek.speed;
+    const what = seek.variant === 'chess960' ? `, ${seek.speed}` : seek.variant === 'random' ? ', standard or Chess960' : '';
+    const range = (seek.minRating || seek.maxRating
+      ? `${seek.minRating || 'any'}–${seek.maxRating || 'any'} ${at}`
+      : `any ${at} rating`) + what;
     const text = () => {
       const left = seek.nextAt ? Math.max(0, Math.ceil((seek.nextAt - Date.now()) / 1000)) : 0;
       // Seconds, or minutes and hours for a long wait (a rate limit).

@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 	"time"
+
+	"board/backend/game"
+	"board/backend/uci"
 )
 
 // Challenging random bots: pick an online bot rated within a range, send a
@@ -17,7 +21,9 @@ import (
 // when one of them ends.
 
 // SeekParams is the challenge to send, without a username, and the rating
-// range (0: no bound) at the time control's speed.
+// range (0: no bound) at the time control's speed; for Chess960, which has
+// one rating at every speed, at Chess960. Variant "random" makes each
+// challenge standard chess or Chess960 at random.
 type SeekParams struct {
 	ChallengeParams
 	MinRating int `json:"minRating"`
@@ -61,19 +67,49 @@ type SeekParams struct {
 var seekDeclineFor = 24 * time.Hour
 
 // declineAspect is what a decline reason was about, for the fine filter:
-// "speed", "mode", or "" for the bot itself.
+// "speed", "mode", "variant", or "" for the bot itself.
 func declineAspect(reason string) string {
 	switch strings.ToLower(reason) {
 	case "toofast", "tooslow", "timecontrol":
 		return "speed"
 	case "rated", "casual":
 		return "mode"
+	case "variant", "standard":
+		return "variant"
 	}
 	return ""
 }
 
+// variantName is "chess960" or "standard".
+func variantName(variant string) string {
+	return ChallengeParams{Variant: variant}.variantKey()
+}
+
+// perfOf is the rating a game counts for: Chess960 has one of its own,
+// whatever the speed.
+func perfOf(variant, speed string) string {
+	if variant == "chess960" {
+		return "chess960"
+	}
+	return speed
+}
+
+// variants are the variants to choose from, in random order.
+func (p SeekParams) variants() []string {
+	switch p.Variant {
+	case "chess960":
+		return []string{"chess960"}
+	case "random":
+		if rand.Intn(2) == 0 {
+			return []string{"chess960", "standard"}
+		}
+		return []string{"standard", "chess960"}
+	}
+	return []string{"standard"}
+}
+
 // noteDecline records a bot's decline for the filter.
-func (b *Bot) noteDecline(filter, bot, reason, speed string, rated bool) {
+func (b *Bot) noteDecline(filter, bot, reason, speed, variant string, rated bool) {
 	key := strings.ToLower(bot) + "/"
 	switch filter {
 	case "coarse":
@@ -83,6 +119,8 @@ func (b *Bot) noteDecline(filter, bot, reason, speed string, rated bool) {
 			key += "speed:" + speed
 		case "mode":
 			key += "mode:" + modeName(rated)
+		case "variant":
+			key += "variant:" + variantName(variant)
 		}
 	default:
 		return
@@ -96,15 +134,15 @@ func (b *Bot) noteDecline(filter, bot, reason, speed string, rated bool) {
 }
 
 // declinedFor reports whether the filter passes the bot over for a
-// challenge at speed, rated or casual.
-func (b *Bot) declinedFor(filter, bot, speed string, rated bool) bool {
+// challenge at speed, in a variant, rated or casual.
+func (b *Bot) declinedFor(filter, bot, speed, variant string, rated bool) bool {
 	if filter != "coarse" && filter != "fine" {
 		return false
 	}
 	id := strings.ToLower(bot) + "/"
 	keys := []string{id}
 	if filter == "fine" {
-		keys = append(keys, id+"speed:"+speed, id+"mode:"+modeName(rated))
+		keys = append(keys, id+"speed:"+speed, id+"mode:"+modeName(rated), id+"variant:"+variantName(variant))
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -226,6 +264,11 @@ func (p SeekParams) check() error {
 	default:
 		return fmt.Errorf("unknown rated mode %q", p.RatedMode)
 	}
+	switch p.Variant {
+	case "", "standard", "chess960", "random":
+	default:
+		return fmt.Errorf("unknown variant %q", p.Variant)
+	}
 	switch p.Filter {
 	case "", "none", "coarse", "fine":
 	default:
@@ -287,6 +330,14 @@ func (p SeekParams) speeds() string {
 	return strings.Join(out, "/")
 }
 
+// statusVariant is the variant for the status before a challenge is out.
+func (p SeekParams) statusVariant() string {
+	if p.Variant == "chess960" || p.Variant == "random" {
+		return p.Variant
+	}
+	return ""
+}
+
 // rated says whether the next challenge is rated.
 func (p SeekParams) rated() bool {
 	switch p.RatedMode {
@@ -322,7 +373,7 @@ func clockText(limit, inc int) string {
 }
 
 // fits reports whether a bot online matches the search's settings at the
-// speed, with lo–hi the rating range.
+// speed (or "chess960": see perfOf), with lo–hi the rating range.
 func (p SeekParams) fits(u User, speed string, lo, hi int, exclude map[string]bool) bool {
 	if exclude[strings.ToLower(u.ID)] || exclude[strings.ToLower(u.Username)] || exclude[strings.ToLower(u.Name)] {
 		return false
@@ -339,8 +390,11 @@ func (p SeekParams) fits(u User, speed string, lo, hi int, exclude map[string]bo
 
 // SeekStatus describes the search to the UI.
 type SeekStatus struct {
-	Active    bool   `json:"active"`
-	Speed     string `json:"speed"`
+	Active bool   `json:"active"`
+	Speed  string `json:"speed"`
+	// Variant is "chess960" while the ratings are Chess960's (the challenge
+	// going out is Chess960), "random" before one is picked, else "".
+	Variant   string `json:"variant,omitempty"`
 	MinRating int    `json:"minRating"`
 	MaxRating int    `json:"maxRating"`
 	Tried     int    `json:"tried"`
@@ -397,10 +451,11 @@ type SeekChallenge struct {
 	Increment int    `json:"increment"`
 	Rated     bool   `json:"rated"`
 	Speed     string `json:"speed,omitempty"`
+	Variant   string `json:"variant,omitempty"` // "chess960", or "" for standard chess
 	State     string `json:"state"`
 	Reason    string `json:"reason,omitempty"`   // why it was declined, or the error
 	AnswerBy  int64  `json:"answerBy,omitempty"` // while waiting: when it is withdrawn if not answered (Unix ms)
-	// Random: its clock, or rated or casual, was picked at random from the
+	// Random: its clock, variant, or rated or casual, was picked at random from the
 	// choices in the settings (as lichess-bot's matchmaking picks them).
 	Random bool `json:"random,omitempty"`
 }
@@ -415,6 +470,7 @@ type SeekFailure struct {
 	Increment int    `json:"increment"`
 	Rated     bool   `json:"rated"`
 	Speed     string `json:"speed,omitempty"`
+	Variant   string `json:"variant,omitempty"`
 	Error     string `json:"error"`
 }
 
@@ -520,12 +576,59 @@ func (b *Bot) seekStatusLocked() *SeekStatus {
 	return &st
 }
 
+// engine960 remembers whether an engine has a UCI_Chess960 option.
+type engine960 struct {
+	path string
+	args []string
+	has  bool
+}
+
+// canChess960 reports an error when the challenger is asked for Chess960
+// games (always, or at random) and the engine cannot play them: it has no
+// UCI_Chess960 option. The engine is started for a moment to read its
+// options, once for each engine.
+func (b *Bot) canChess960(p SeekParams) error {
+	if p.Variant != "chess960" && p.Variant != "random" {
+		return nil
+	}
+	b.mu.Lock()
+	cfg, known := b.cfg.Engine, b.seek960
+	b.mu.Unlock()
+	if cfg.Path == "" {
+		return errors.New("no engine chosen for Lichess games")
+	}
+	if known == nil || !game.SameEngine(known.path, known.args, cfg.Path, cfg.Args) {
+		eng, err := uci.Probe(cfg.Path, cfg.Args)
+		if err != nil {
+			return fmt.Errorf("could not start the engine to see whether it plays Chess960: %w", err)
+		}
+		known = &engine960{path: cfg.Path, args: cfg.Args}
+		for _, o := range eng.Options {
+			known.has = known.has || strings.EqualFold(o.Name, "UCI_Chess960")
+		}
+		b.mu.Lock()
+		b.seek960 = known
+		b.mu.Unlock()
+	}
+	if !known.has {
+		name := cfg.Name
+		if name == "" {
+			name = "The engine"
+		}
+		return fmt.Errorf("%s does not play Chess960 (it has no UCI_Chess960 option): set Variant to Standard, or choose another engine", name)
+	}
+	return nil
+}
+
 // StartSeek challenges random online bots until one accepts.
 func (b *Bot) StartSeek(p SeekParams) error {
 	if _, err := b.connected(); err != nil {
 		return err
 	}
 	if err := p.check(); err != nil {
+		return err
+	}
+	if err := b.canChess960(p); err != nil {
 		return err
 	}
 	// Games in progress do not stand in the way: it challenges while there
@@ -551,7 +654,7 @@ func (b *Bot) StartSeek(p SeekParams) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	sk := &seeker{params: p, cancel: cancel, status: SeekStatus{
-		Active: true, Speed: p.speeds(), MinRating: p.MinRating, MaxRating: p.MaxRating,
+		Active: true, Speed: p.speeds(), Variant: p.statusVariant(), MinRating: p.MinRating, MaxRating: p.MaxRating,
 		Phase: "looking", Message: "Looking for an opponent…", Games: limit,
 	}}
 	b.mu.Lock()
@@ -571,6 +674,9 @@ func (b *Bot) UpdateSeek(p SeekParams) (bool, error) {
 	if err := p.check(); err != nil {
 		return false, err
 	}
+	if err := b.canChess960(p); err != nil {
+		return false, err
+	}
 	b.mu.Lock()
 	sk := b.seek
 	if sk == nil {
@@ -580,7 +686,7 @@ func (b *Bot) UpdateSeek(p SeekParams) (bool, error) {
 	p.Games = sk.params.Games
 	sk.params = p
 	sk.rev++
-	sk.status.Speed = p.speeds()
+	sk.status.Speed, sk.status.Variant = p.speeds(), p.statusVariant()
 	sk.status.MinRating, sk.status.MaxRating = p.MinRating, p.MaxRating
 	if sk.current == "" && !sk.status.Playing {
 		sk.status.Message = "Settings changed: looking for bots online…"
@@ -626,7 +732,7 @@ func inRange(r, lo, hi int) bool {
 func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 	var (
 		params  SeekParams
-		tried   map[string]bool // bot and speed: one that declined 1+0 may take 10+5
+		tried   map[string]bool // bot, speed and variant: one that declined 1+0 may take 10+5
 		exclude map[string]bool
 		mine    User      // your bot's ratings, for Around
 		mineAt  time.Time // when they were read
@@ -734,8 +840,8 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			}
 			mine, mineAt = u, time.Now()
 		}
-		// The rating range at a speed: fixed, or around your bot's rating
-		// there (none when it has no rating at that speed yet).
+		// The rating range at a speed (or at Chess960): fixed, or around your
+		// bot's rating there (none when it has no rating there yet).
 		rangeAt := func(speed string) (lo, hi int, ok bool) {
 			if params.Around <= 0 {
 				return params.MinRating, params.MaxRating, true
@@ -780,8 +886,9 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 		var (
 			pool    []User
 			clock   seekClock
+			variant string // "standard" or "chess960"
 			lo, hi  int
-			unrated []string // speeds your bot has no rating at, for Around
+			unrated []string // speeds (or chess960) your bot has no rating at, for Around
 			asked   bool     // some bot was passed over for being asked already
 			// Rated or casual is picked first, so the decline filter can
 			// pass over the bots that declined that.
@@ -790,49 +897,60 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			rested   = map[string]bool{} // bots passed over for a while: challenged already, or played enough today
 			soonest  time.Time           // when the first of them may be asked again
 		)
-		for _, c := range params.clocks() {
-			l, h, ok := rangeAt(c.speed)
-			if !ok {
-				unrated = append(unrated, c.speed)
-				continue
-			}
-			var fit, declined []User
-			for _, u := range bots {
-				id := strings.ToLower(u.ID)
-				if id == "" || id == me || !params.fits(u, c.speed, l, h, exclude) {
-					continue
-				}
-				if until := b.restingUntil(id); !until.IsZero() {
-					if until.Before(soonest) || soonest.IsZero() {
-						soonest = until
+		// Chess960 has one rating at every speed: the range, provisional
+		// ratings and games played are looked at there.
+	search:
+		for _, v := range params.variants() {
+			for _, c := range params.clocks() {
+				perf := perfOf(v, c.speed)
+				l, h, ok := rangeAt(perf)
+				if !ok {
+					if !slices.Contains(unrated, perf) {
+						unrated = append(unrated, perf)
 					}
-					rested[id] = true
 					continue
 				}
-				// The decline filter: coarse passes these bots over; fine
-				// only while another bot fits (lichess-bot's "ready_bots or
-				// online_bots"), asked already or not.
-				if b.declinedFor(params.Filter, u.ID, c.speed, rated) {
-					declined = append(declined, u)
-					continue
+				var fit, declined []User
+				for _, u := range bots {
+					id := strings.ToLower(u.ID)
+					if id == "" || id == me || !params.fits(u, perf, l, h, exclude) {
+						continue
+					}
+					if until := b.restingUntil(id); !until.IsZero() {
+						if until.Before(soonest) || soonest.IsZero() {
+							soonest = until
+						}
+						rested[id] = true
+						continue
+					}
+					// The decline filter: coarse passes these bots over; fine
+					// only while another bot fits (lichess-bot's "ready_bots or
+					// online_bots"), asked already or not.
+					if b.declinedFor(params.Filter, u.ID, c.speed, v, rated) {
+						declined = append(declined, u)
+						continue
+					}
+					if tried[id+"/"+c.speed+"/"+v] {
+						asked = true
+						continue
+					}
+					fit = append(fit, u)
 				}
-				if tried[id+"/"+c.speed] {
-					asked = true
-					continue
+				filtered += len(declined)
+				if len(fit) == 0 && !asked && params.Filter == "fine" {
+					fit = declined
 				}
-				fit = append(fit, u)
-			}
-			filtered += len(declined)
-			if len(fit) == 0 && !asked && params.Filter == "fine" {
-				fit = declined
-			}
-			if len(fit) > 0 {
-				pool, clock, lo, hi = fit, c, l, h
-				break
+				if len(fit) > 0 {
+					pool, clock, variant, lo, hi = fit, c, v, l, h
+					break search
+				}
 			}
 		}
 		if len(pool) == 0 {
 			speeds := params.speeds()
+			if params.Variant == "chess960" {
+				speeds = "Chess960" // where its ratings are
+			}
 			msg := fmt.Sprintf("No bot online fits your settings at %s right now (%d online).", speeds, len(bots))
 			wait := seekRetry
 			switch {
@@ -880,16 +998,20 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			}
 			continue // the bots online may have changed meanwhile
 		}
-		u := params.pick(pool, clock.speed, lo, hi)
-		tried[strings.ToLower(u.ID)+"/"+clock.speed] = true
+		u := params.pick(pool, perfOf(variant, clock.speed), lo, hi)
+		tried[strings.ToLower(u.ID)+"/"+clock.speed+"/"+variant] = true
 		lastSent = time.Now()
 		cp := params.ChallengeParams
-		cp.Limit, cp.Increment, cp.Rated = clock.limit, clock.inc, rated
-		random := len(params.Times) > 1 || len(params.Increments) > 1 || params.RatedMode == "random"
+		cp.Limit, cp.Increment, cp.Rated, cp.Variant = clock.limit, clock.inc, rated, variant
+		random := len(params.Times) > 1 || len(params.Increments) > 1 || params.RatedMode == "random" || params.Variant == "random"
 		if !b.seekUpdate(sk, func(st *SeekStatus) {
 			st.MinRating, st.MaxRating = lo, hi
 			if random {
 				st.Speed = clock.speed
+			}
+			st.Variant = ""
+			if variant == "chess960" {
+				st.Variant = variant
 			}
 		}) {
 			return
@@ -954,7 +1076,11 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 // seekOne challenges one bot and waits for the answer.
 func (b *Bot) seekOne(ctx context.Context, sk *seeker, client *Client, u User, speed string, p ChallengeParams, random bool) (accepted bool, id string, next time.Duration) {
 	name := u.DisplayName()
-	rating := u.RatingFor(speed)
+	rating := u.RatingFor(perfOf(p.Variant, speed))
+	variant, c960 := "", "" // for the status: only Chess960 is named
+	if p.Variant == "chess960" {
+		variant, c960 = p.Variant, " Chess960"
+	}
 	if !b.seekUpdate(sk, func(st *SeekStatus) {
 		st.Tried++
 		st.Current, st.Rating = name, rating
@@ -965,7 +1091,9 @@ func (b *Bot) seekOne(ctx context.Context, sk *seeker, client *Client, u User, s
 			if p.Rated {
 				mode = "rated"
 			}
-			st.Message = fmt.Sprintf("Challenging %s (%d) to %s %s %s…", name, rating, clockText(p.Limit, p.Increment), speed, mode)
+			st.Message = fmt.Sprintf("Challenging %s (%d) to %s %s %s%s…", name, rating, clockText(p.Limit, p.Increment), speed, mode, c960)
+		} else if c960 != "" {
+			st.Message = fmt.Sprintf("Challenging %s (%d) to Chess960…", name, rating)
 		}
 	}) {
 		return false, "", 0
@@ -983,11 +1111,11 @@ func (b *Bot) seekOne(ctx context.Context, sk *seeker, client *Client, u User, s
 	b.restBot(u.ID, seekRest)
 	current := func(st *SeekStatus, id, state, reason string) {
 		st.Challenge = &SeekChallenge{ID: id, At: sent, User: name, Title: u.Title, Rating: rating,
-			Limit: p.Limit, Increment: p.Increment, Rated: p.Rated, Speed: speed, State: state, Reason: reason, Random: random}
+			Limit: p.Limit, Increment: p.Increment, Rated: p.Rated, Speed: speed, Variant: variant, State: state, Reason: reason, Random: random}
 	}
 	failed := func(st *SeekStatus, why string) {
 		st.Failed = &SeekFailure{At: sent, User: name, Title: u.Title, Rating: rating,
-			Limit: p.Limit, Increment: p.Increment, Rated: p.Rated, Speed: speed, Error: why}
+			Limit: p.Limit, Increment: p.Increment, Rated: p.Rated, Speed: speed, Variant: variant, Error: why}
 		current(st, "", "failed", why)
 	}
 	if self, opponent, wait := ChallengeLimit(err); self {
@@ -1084,7 +1212,7 @@ func (b *Bot) seekOne(ctx context.Context, sk *seeker, client *Client, u User, s
 		b.mu.Lock()
 		filter := sk.params.Filter
 		b.mu.Unlock()
-		b.noteDecline(filter, u.ID, got, speed, p.Rated)
+		b.noteDecline(filter, u.ID, got, speed, p.Variant, p.Rated)
 	}
 	// Not asked again for a while, whatever the decline filter: at once
 	// it would only decline again, and be one more challenge towards

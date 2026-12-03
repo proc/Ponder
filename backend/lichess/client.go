@@ -318,6 +318,17 @@ type ChallengeParams struct {
 	Limit     int    `json:"limit"`     // initial time, seconds
 	Increment int    `json:"increment"` // seconds
 	Color     string `json:"color"`     // random, white, black
+	// Variant is "standard" (or "") or "chess960". The random-bot challenger
+	// also takes "random": each challenge one or the other.
+	Variant string `json:"variant,omitempty"`
+}
+
+// variantKey is the variant as Lichess names it.
+func (p ChallengeParams) variantKey() string {
+	if p.Variant == "chess960" {
+		return "chess960"
+	}
+	return "standard"
 }
 
 // APIError is an error answer from Lichess.
@@ -505,7 +516,8 @@ func (c *Client) Cancel(ctx context.Context, id string) error {
 	return c.call(ctx, "POST", "/api/challenge/"+url.PathEscape(id)+"/cancel", url.Values{}, nil)
 }
 
-// Challenge challenges a user to a standard game with a clock.
+// Challenge challenges a user to a game with a clock: standard chess, or
+// Chess960.
 func (c *Client) Challenge(ctx context.Context, p ChallengeParams) (Challenge, error) {
 	form := url.Values{}
 	form.Set("rated", strconv.FormatBool(p.Rated))
@@ -514,7 +526,7 @@ func (c *Client) Challenge(ctx context.Context, p ChallengeParams) (Challenge, e
 	if p.Color != "" {
 		form.Set("color", p.Color)
 	}
-	form.Set("variant", "standard")
+	form.Set("variant", p.variantKey())
 	var out struct {
 		Challenge
 		Inner *Challenge `json:"challenge"` // some responses wrap the challenge

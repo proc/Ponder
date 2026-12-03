@@ -3,6 +3,8 @@ package lichess
 import (
 	"encoding/json"
 	"net/http"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -423,10 +425,10 @@ func TestSeekRatingPreference(t *testing.T) {
 // rated or casual for those, the bot itself otherwise.
 func TestSeekDeclineAspects(t *testing.T) {
 	b := NewBot(Hooks{})
-	b.noteDecline("fine", "picky", "toofast", "blitz", false)
-	b.noteDecline("fine", "Moody", "rated", "blitz", true)
-	b.noteDecline("fine", "grumpy", "later", "blitz", false)
-	b.noteDecline("none", "nobody", "later", "blitz", false)
+	b.noteDecline("fine", "picky", "toofast", "blitz", "", false)
+	b.noteDecline("fine", "Moody", "rated", "blitz", "", true)
+	b.noteDecline("fine", "grumpy", "later", "blitz", "", false)
+	b.noteDecline("none", "nobody", "later", "blitz", "", false)
 	for _, c := range []struct {
 		bot, speed  string
 		rated, want bool
@@ -435,20 +437,20 @@ func TestSeekDeclineAspects(t *testing.T) {
 		{"moody", "blitz", true, true}, {"moody", "blitz", false, false},
 		{"grumpy", "rapid", true, true}, {"nobody", "blitz", false, false},
 	} {
-		if got := b.declinedFor("fine", c.bot, c.speed, c.rated); got != c.want {
+		if got := b.declinedFor("fine", c.bot, c.speed, "", c.rated); got != c.want {
 			t.Errorf("%s at %s rated=%v: passed over %v, want %v", c.bot, c.speed, c.rated, got, c.want)
 		}
 	}
 	// Coarse passes over every bot that declined, for anything.
-	b.noteDecline("coarse", "picky", "toofast", "blitz", false)
-	if !b.declinedFor("coarse", "picky", "rapid", true) {
+	b.noteDecline("coarse", "picky", "toofast", "blitz", "", false)
+	if !b.declinedFor("coarse", "picky", "rapid", "", true) {
 		t.Error("coarse: picky challenged again")
 	}
 	// A day later it counts no more.
 	defer func(d time.Duration) { seekDeclineFor = d }(seekDeclineFor)
 	seekDeclineFor = -time.Second
-	b.noteDecline("coarse", "brief", "later", "blitz", false)
-	if b.declinedFor("coarse", "brief", "blitz", false) {
+	b.noteDecline("coarse", "brief", "later", "blitz", "", false)
+	if b.declinedFor("coarse", "brief", "blitz", "", false) {
 		t.Error("an expired decline still counts")
 	}
 }
@@ -542,5 +544,93 @@ func TestSeekNeverChallengesTheSameBotTwice(t *testing.T) {
 		if n := strings.Count(calls, "POST /api/challenge/"+bot); n != 1 {
 			t.Errorf("%s challenged %d times, want 1", bot, n)
 		}
+	}
+}
+
+// The challenger can challenge to Chess960: the challenge says so, the
+// rating range is taken at the bots' Chess960 ratings (one for every
+// speed), and the game that starts is Chess960.
+func TestSeekChess960(t *testing.T) {
+	seekAnswerTimeout, seekPause, seekRetry, seekGap = 300*time.Millisecond, 20*time.Millisecond, 200*time.Millisecond, 20*time.Millisecond
+	h := newHarness(t, Policy{})
+	// An engine without a UCI_Chess960 option is not sent into Chess960
+	// games, always or at random; one that has it is.
+	c960 := filepath.Join(t.TempDir(), "ponderengine")
+	if out, err := exec.Command("go", "build", "-o", c960, "./testdata/ponderengine").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	plain := h.cfg.Engine
+	h.cfg.Engine = EngineConfig{Name: "Ponderer", Path: c960}
+	// The fake's Chess960 ratings are 300 below blitz: only maia1 (1500
+	// there) is in the range, though at blitz it is SlowBot that is.
+	h.fake.Online = []fake.OnlineBot{{Name: "SlowBot", Rating: 1500}, {Name: "maia1", Rating: 1800}}
+	h.connect()
+	h.bot.Configure(plain, Policy{}, Greeting{}, false, DrawOffer{})
+	for _, v := range []string{"chess960", "random"} {
+		err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2, Variant: v}})
+		if err == nil || !strings.Contains(err.Error(), "UCI_Chess960") || h.bot.Status().Seek != nil {
+			t.Fatalf("%s with an engine that cannot play it: %v", v, err)
+		}
+	}
+	if err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2}, MinRating: 4000}); err != nil {
+		t.Fatalf("standard chess: %v", err)
+	}
+	if ok, err := h.bot.UpdateSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2, Variant: "chess960"}}); ok || err == nil {
+		t.Fatalf("the running search took Chess960: %v %v", ok, err)
+	}
+	h.bot.StopSeek()
+	h.bot.Configure(h.cfg.Engine, Policy{}, Greeting{}, false, DrawOffer{})
+	err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2, Color: "random", Variant: "chess960"}, MinRating: 1400, MaxRating: 1600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent *SeekChallenge
+	s := h.waitFor("a game", func(s Status) bool {
+		if s.Seek != nil && s.Seek.Challenge != nil {
+			sent = s.Seek.Challenge
+		}
+		return s.Seek == nil && len(s.Games) == 1
+	})
+	if !strings.EqualFold(s.Games[0].Opponent, "maia1") {
+		t.Fatalf("played %q", s.Games[0].Opponent)
+	}
+	if sent == nil || sent.Variant != "chess960" || sent.Rating != 1500 {
+		t.Fatalf("challenge %+v", sent)
+	}
+	if calls := strings.Join(h.fake.Calls(), "\n"); !strings.Contains(calls, "challenge-variant chess960") {
+		t.Fatalf("the challenge was not for Chess960:\n%s", calls)
+	}
+	if err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Variant: "atomic"}}); err == nil {
+		t.Fatal("a variant the engine cannot play was accepted")
+	}
+}
+
+// Random variant: each challenge standard chess or Chess960, and a decline
+// for the variant is remembered for that variant only.
+func TestSeekVariants(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 200; i++ {
+		v := (SeekParams{ChallengeParams: ChallengeParams{Variant: "random"}}).variants()
+		if len(v) != 2 || v[0] == v[1] {
+			t.Fatalf("variants %v", v)
+		}
+		seen[v[0]] = true
+	}
+	if !seen["standard"] || !seen["chess960"] {
+		t.Errorf("random variants start with %v", seen)
+	}
+	if v := (SeekParams{}).variants(); len(v) != 1 || v[0] != "standard" {
+		t.Errorf("no variant: %v", v)
+	}
+	if perfOf("chess960", "blitz") != "chess960" || perfOf("standard", "blitz") != "blitz" {
+		t.Error("perfOf")
+	}
+	b := NewBot(Hooks{})
+	b.noteDecline("fine", "purist", "standard", "blitz", "chess960", false)
+	if !b.declinedFor("fine", "purist", "rapid", "chess960", true) {
+		t.Error("purist challenged to Chess960 again")
+	}
+	if b.declinedFor("fine", "purist", "blitz", "standard", false) {
+		t.Error("purist passed over for standard chess")
 	}
 }

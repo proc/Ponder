@@ -727,9 +727,17 @@
                       </span>
                     </div>
                     <div class="lx-card-row lx-set">
+                      <label class="lx-set-label" for="lx-seek-variant">Variant <span class="lx-set-sub" id="lx-seek-variant-sub"></span></label>
+                      <span class="lx-set-ctl">
+                        <select id="lx-seek-variant" aria-label="Standard chess or Chess960" title="Chess960 needs an engine with a UCI_Chess960 option, and goes by Chess960 ratings (yours and theirs), one for every speed. Random: each challenge standard chess or Chess960 at random">
+                          <option value="standard">Standard</option><option value="chess960">Chess960</option><option value="random">Random</option>
+                        </select>
+                      </span>
+                    </div>
+                    <div class="lx-card-row lx-set">
                       <span class="lx-set-label">Their rating</span>
                       <span class="lx-set-ctl">
-                        <select id="lx-seek-mode" aria-label="How the rating range is set" title="A fixed range, or one that follows your bot's own rating at this speed">
+                        <select id="lx-seek-mode" aria-label="How the rating range is set" title="A fixed range, or one that follows your bot's own rating at this speed (its Chess960 rating for Chess960)">
                           <option value="range">Between</option><option value="around">Around yours</option>
                         </select>
                         <span class="lx-seek-range" id="lx-seek-range">

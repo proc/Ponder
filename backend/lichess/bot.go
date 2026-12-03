@@ -188,6 +188,9 @@ type Bot struct {
 	holdUntil   time.Time
 	holdFor     string
 	holdBackoff time.Duration
+	// Whether the engine has a UCI_Chess960 option, once the challenger had
+	// to know (see canChess960).
+	seek960 *engine960
 	// Bots that declined a challenge from the random-bot challenger, for
 	// its decline filter (SeekParams.Filter): "bot/aspect" -> until when.
 	// Kept across runs (auto challenge starts one on each connect), not
