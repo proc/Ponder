@@ -35,11 +35,11 @@ func TestSeekFits(t *testing.T) {
 		if strings.HasPrefix(c.name, "excluded") {
 			ex["somebot"] = true
 		}
-		if got := c.p.fits(u, c.speed, 0, 0, ex); got != c.want {
+		if got := c.p.fits(u, "", c.speed, 0, 0, ex); got != c.want {
 			t.Errorf("%s: fits %v, want %v", c.name, got, c.want)
 		}
 	}
-	if (SeekParams{}).fits(u, "rapid", 1950, 0, nil) {
+	if (SeekParams{}).fits(u, "", "rapid", 1950, 0, nil) {
 		t.Error("a bot below the range fits")
 	}
 }
@@ -401,7 +401,7 @@ func TestSeekRatingPreference(t *testing.T) {
 	share := func(pref string) float64 {
 		n := 0
 		for i := 0; i < 6000; i++ {
-			if (SeekParams{Preference: pref}).pick(pool, "blitz", 1500, 1900).ID == "high" {
+			if (SeekParams{Preference: pref}).pick(pool, "", "blitz", 1500, 1900).ID == "high" {
 				n++
 			}
 		}
@@ -622,8 +622,28 @@ func TestSeekVariants(t *testing.T) {
 	if v := (SeekParams{}).variants(); len(v) != 1 || v[0] != "standard" {
 		t.Errorf("no variant: %v", v)
 	}
-	if perfOf("chess960", "blitz") != "chess960" || perfOf("standard", "blitz") != "blitz" {
-		t.Error("perfOf")
+	// Chess960 goes by a settled Chess960 rating, and by the rating at the
+	// speed for a bot that has none (most bots on Lichess, and yours at
+	// first) or only a provisional one.
+	var settled, none, prov User
+	json.Unmarshal([]byte(`{"id":"a","perfs":{"blitz":{"rating":1800,"games":500},"chess960":{"rating":1500,"games":90}}}`), &settled)
+	json.Unmarshal([]byte(`{"id":"b","perfs":{"blitz":{"rating":1800,"games":500}}}`), &none)
+	json.Unmarshal([]byte(`{"id":"c","perfs":{"blitz":{"rating":1800,"games":500},"chess960":{"rating":1500,"games":3,"prov":true}}}`), &prov)
+	for _, c := range []struct {
+		u        User
+		variant  string
+		want     string
+		fitsHigh bool // fits 1700-1900 with no provisional ratings
+	}{
+		{settled, "chess960", "chess960", false}, {settled, "standard", "blitz", true},
+		{none, "chess960", "blitz", true}, {prov, "chess960", "blitz", true},
+	} {
+		if got := perfFor(c.u, c.variant, "blitz"); got != c.want {
+			t.Errorf("%s %s: by %q, want %q", c.u.ID, c.variant, got, c.want)
+		}
+		if got := (SeekParams{NoProvisional: true}).fits(c.u, c.variant, "blitz", 1700, 1900, nil); got != c.fitsHigh {
+			t.Errorf("%s %s: fits %v", c.u.ID, c.variant, got)
+		}
 	}
 	b := NewBot(Hooks{})
 	b.noteDecline("fine", "purist", "standard", "blitz", "chess960", false)
@@ -632,5 +652,29 @@ func TestSeekVariants(t *testing.T) {
 	}
 	if b.declinedFor("fine", "purist", "blitz", "standard", false) {
 		t.Error("purist passed over for standard chess")
+	}
+}
+
+// No one has played Chess960 yet, your bot included (most bots on Lichess
+// have no Chess960 rating): Chess960 is still challenged, Around your
+// rating, by the ratings at the clock's speed.
+func TestSeekChess960WithoutChess960Ratings(t *testing.T) {
+	seekAnswerTimeout, seekPause, seekRetry, seekGap = 300*time.Millisecond, 20*time.Millisecond, 200*time.Millisecond, 20*time.Millisecond
+	c960 := filepath.Join(t.TempDir(), "ponderengine")
+	if out, err := exec.Command("go", "build", "-o", c960, "./testdata/ponderengine").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	h := newHarness(t, Policy{})
+	h.cfg.Engine = EngineConfig{Name: "Ponderer", Path: c960}
+	h.fake.NoChess960Ratings = true
+	h.fake.Online = []fake.OnlineBot{{Name: "maia1", Rating: 1800}}
+	h.connect()
+	err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2, Variant: "chess960"}, Around: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitFor("a game", func(s Status) bool { return s.Seek == nil && len(s.Games) == 1 })
+	if calls := strings.Join(h.fake.Calls(), "\n"); !strings.Contains(calls, "challenge-variant chess960") {
+		t.Fatalf("no Chess960 challenge:\n%s", calls)
 	}
 }

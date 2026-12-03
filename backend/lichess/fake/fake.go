@@ -87,8 +87,11 @@ type Game struct {
 
 // Server is the fake Lichess. Its fields may be set before use.
 type Server struct {
-	Token    string // required bearer token
-	Username string
+	Token string // required bearer token
+	// NoChess960Ratings: no one has played Chess960, so no Chess960 rating
+	// is listed (Lichess lists none for a player without games at it).
+	NoChess960Ratings bool
+	Username          string
 	// Others: more tokens it takes, each for an account of that name. The
 	// fake has one account: a request with one of these renames it.
 	Others map[string]string
@@ -263,17 +266,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.mu.Unlock()
+		perfs := map[string]any{
+			"bullet":         map[string]any{"rating": 1432, "games": 210, "rd": 60, "prog": -12},
+			"blitz":          map[string]any{"rating": 1588, "games": 1204, "rd": 45, "prog": 23},
+			"rapid":          map[string]any{"rating": 1650, "games": 312, "rd": 50, "prog": 4},
+			"classical":      map[string]any{"rating": 1500, "games": 3, "rd": 230, "prov": true},
+			"correspondence": map[string]any{"rating": 1720, "games": 41, "rd": 80},
+			"puzzle":         map[string]any{"rating": 1904, "games": 2310, "rd": 70},
+			"chess960":       map[string]any{"rating": 1400, "games": 25, "rd": 90},
+		}
+		if s.NoChess960Ratings {
+			delete(perfs, "chess960")
+		}
 		ok(map[string]any{"id": u.ID, "username": u.Name, "title": u.Title, "url": "https://lichess.org/@/" + u.Name,
 			"createdAt": 1600000000000, "seenAt": time.Now().UnixMilli(),
-			"perfs": map[string]any{
-				"bullet":         map[string]any{"rating": 1432, "games": 210, "rd": 60, "prog": -12},
-				"blitz":          map[string]any{"rating": 1588, "games": 1204, "rd": 45, "prog": 23},
-				"rapid":          map[string]any{"rating": 1650, "games": 312, "rd": 50, "prog": 4},
-				"classical":      map[string]any{"rating": 1500, "games": 3, "rd": 230, "prov": true},
-				"correspondence": map[string]any{"rating": 1720, "games": 41, "rd": 80},
-				"puzzle":         map[string]any{"rating": 1904, "games": 2310, "rd": 70},
-				"chess960":       map[string]any{"rating": 1400, "games": 25, "rd": 90},
-			},
+			"perfs":    perfs,
 			"count":    map[string]int{"all": 1770, "rated": 1650, "win": 850, "loss": 780, "draw": 140, "playing": playing},
 			"playTime": map[string]int{"total": 1234567},
 			"profile":  map[string]string{"flag": "NO"}})
@@ -319,7 +326,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		for _, n := range names {
-			fmt.Fprintln(w, line(fakeProfile(n)))
+			fmt.Fprintln(w, line(s.profile(n)))
 		}
 	case path == "/api/bot/account/upgrade":
 		s.mu.Lock()
@@ -785,11 +792,15 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) bool {
 				}
 				return p
 			}
+			perfs := map[string]any{"bullet": perf(b.Rating-100, 40+i*30), "blitz": perf(b.Rating, 500+i*100),
+				"rapid": perf(b.Rating+100, 200+i*10), "classical": perf(b.Rating+150, i*5),
+				"chess960": perf(b.Rating-300, 60+i*20)}
+			if s.NoChess960Ratings {
+				delete(perfs, "chess960")
+			}
 			fmt.Fprintln(w, line(map[string]any{
 				"id": strings.ToLower(b.Name), "username": b.Name, "title": "BOT", "online": true,
-				"perfs": map[string]any{"bullet": perf(b.Rating-100, 40+i*30), "blitz": perf(b.Rating, 500+i*100),
-					"rapid": perf(b.Rating+100, 200+i*10), "classical": perf(b.Rating+150, i*5),
-					"chess960": perf(b.Rating-300, 60+i*20)},
+				"perfs":     perfs,
 				"createdAt": time.Now().Add(-time.Duration(i+1) * 400 * 24 * time.Hour).UnixMilli(),
 				"seenAt":    time.Now().Add(-time.Duration(i) * time.Minute).UnixMilli(),
 				"playTime":  map[string]int{"total": 3600 * (100 + i*50), "tv": 60 * i},
@@ -802,7 +813,7 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) bool {
 		var out []map[string]any
 		for _, id := range strings.Split(string(body), ",") {
 			if id = strings.TrimSpace(id); id != "" && !strings.HasPrefix(strings.ToLower(id), "ghost") {
-				out = append(out, fakeProfile(id))
+				out = append(out, s.profile(id))
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -841,7 +852,7 @@ func (s *Server) public(w http.ResponseWriter, r *http.Request) bool {
 		fmt.Fprint(w, line(out))
 	case len(parts) == 3 && parts[0] == "api" && parts[1] == "user":
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, line(fakeProfile(parts[2])))
+		fmt.Fprint(w, line(s.profile(parts[2])))
 	case len(parts) == 4 && parts[0] == "api" && parts[1] == "user" && parts[3] == "rating-history":
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, line(fakeHistory(parts[2])))
@@ -1827,6 +1838,15 @@ func fakeSeed(name string) int {
 
 func fakeRating(name, perf string) int {
 	return 1400 + fakeSeed(name+perf)%1200
+}
+
+// profile is fakeProfile, without a Chess960 rating when no one has one.
+func (s *Server) profile(name string) map[string]any {
+	p := fakeProfile(name)
+	if s.NoChess960Ratings {
+		delete(p["perfs"].(map[string]any), "chess960")
+	}
+	return p
 }
 
 func fakeProfile(name string) map[string]any {

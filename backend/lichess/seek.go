@@ -22,7 +22,7 @@ import (
 
 // SeekParams is the challenge to send, without a username, and the rating
 // range (0: no bound) at the time control's speed; for Chess960, which has
-// one rating at every speed, at Chess960. Variant "random" makes each
+// one rating at every speed, at Chess960 where it is settled (perfFor). Variant "random" makes each
 // challenge standard chess or Chess960 at random.
 type SeekParams struct {
 	ChallengeParams
@@ -85,11 +85,17 @@ func variantName(variant string) string {
 	return ChallengeParams{Variant: variant}.variantKey()
 }
 
-// perfOf is the rating a game counts for: Chess960 has one of its own,
-// whatever the speed.
-func perfOf(variant, speed string) string {
+// perfFor is the rating of u's that the challenger goes by for a game:
+// at the clock's speed, or for Chess960 (one rating at every speed) u's
+// Chess960 rating once it is settled. Lichess lists no Chess960 rating for
+// a bot that never played it, and most have not, your own included: the
+// rating at the speed stands in for it until then, or Chess960 could never
+// be challenged.
+func perfFor(u User, variant, speed string) string {
 	if variant == "chess960" {
-		return "chess960"
+		if p, ok := u.Perfs["chess960"]; ok && p.Games > 0 && !p.Prov {
+			return "chess960"
+		}
 	}
 	return speed
 }
@@ -195,17 +201,17 @@ func modeName(rated bool) string {
 // pick chooses a bot from the pool, weighted by the rating preference
 // as lichess-bot does: with the range lo–hi (the pool's own when open),
 // a bot at the far end is about twice as likely as one at the near end.
-func (p SeekParams) pick(pool []User, speed string, lo, hi int) User {
+func (p SeekParams) pick(pool []User, variant, speed string, lo, hi int) User {
 	if len(pool) == 1 || (p.Preference != "high" && p.Preference != "low") {
 		return pool[rand.Intn(len(pool))]
 	}
 	if lo <= 0 || hi <= 0 {
-		lo, hi = poolRange(pool, speed)
+		lo, hi = poolRange(pool, variant, speed)
 	}
 	weights := make([]float64, len(pool))
 	total := 0.0
 	for i, u := range pool {
-		r := float64(u.RatingFor(speed))
+		r := float64(u.RatingFor(perfFor(u, variant, speed)))
 		w := 1.0
 		if p.Preference == "high" {
 			reduce := min(float64(lo-(hi-lo)), float64(lo-1))
@@ -227,10 +233,10 @@ func (p SeekParams) pick(pool []User, speed string, lo, hi int) User {
 	return pool[len(pool)-1]
 }
 
-// poolRange is the lowest and highest rating at speed among the pool.
-func poolRange(pool []User, speed string) (lo, hi int) {
+// poolRange is the lowest and highest rating among the pool (see perfFor).
+func poolRange(pool []User, variant, speed string) (lo, hi int) {
 	for i, u := range pool {
-		r := u.RatingFor(speed)
+		r := u.RatingFor(perfFor(u, variant, speed))
 		if i == 0 || r < lo {
 			lo = r
 		}
@@ -373,15 +379,18 @@ func clockText(limit, inc int) string {
 }
 
 // fits reports whether a bot online matches the search's settings at the
-// speed (or "chess960": see perfOf), with lo–hi the rating range.
-func (p SeekParams) fits(u User, speed string, lo, hi int, exclude map[string]bool) bool {
+// speed in the variant, with lo–hi the rating range: the rating, and
+// whether it is provisional and how many games it rests on, are those
+// perfFor goes by.
+func (p SeekParams) fits(u User, variant, speed string, lo, hi int, exclude map[string]bool) bool {
 	if exclude[strings.ToLower(u.ID)] || exclude[strings.ToLower(u.Username)] || exclude[strings.ToLower(u.Name)] {
 		return false
 	}
-	if !inRange(u.RatingFor(speed), lo, hi) {
+	at := perfFor(u, variant, speed)
+	if !inRange(u.RatingFor(at), lo, hi) {
 		return false
 	}
-	perf := u.Perfs[speed]
+	perf := u.Perfs[at]
 	if p.NoProvisional && perf.Prov {
 		return false
 	}
@@ -392,8 +401,8 @@ func (p SeekParams) fits(u User, speed string, lo, hi int, exclude map[string]bo
 type SeekStatus struct {
 	Active bool   `json:"active"`
 	Speed  string `json:"speed"`
-	// Variant is "chess960" while the ratings are Chess960's (the challenge
-	// going out is Chess960), "random" before one is picked, else "".
+	// Variant is "chess960" while the challenge going out is Chess960,
+	// "random" before one is picked, else "".
 	Variant   string `json:"variant,omitempty"`
 	MinRating int    `json:"minRating"`
 	MaxRating int    `json:"maxRating"`
@@ -842,11 +851,11 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 		}
 		// The rating range at a speed (or at Chess960): fixed, or around your
 		// bot's rating there (none when it has no rating there yet).
-		rangeAt := func(speed string) (lo, hi int, ok bool) {
+		rangeAt := func(variant, speed string) (lo, hi int, ok bool) {
 			if params.Around <= 0 {
 				return params.MinRating, params.MaxRating, true
 			}
-			r := mine.RatingFor(speed)
+			r := mine.RatingFor(perfFor(mine, variant, speed))
 			if r == 0 {
 				return 0, 0, false
 			}
@@ -888,7 +897,7 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			clock   seekClock
 			variant string // "standard" or "chess960"
 			lo, hi  int
-			unrated []string // speeds (or chess960) your bot has no rating at, for Around
+			unrated []string // speeds your bot has no rating at, for Around
 			asked   bool     // some bot was passed over for being asked already
 			// Rated or casual is picked first, so the decline filter can
 			// pass over the bots that declined that.
@@ -897,23 +906,21 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			rested   = map[string]bool{} // bots passed over for a while: challenged already, or played enough today
 			soonest  time.Time           // when the first of them may be asked again
 		)
-		// Chess960 has one rating at every speed: the range, provisional
-		// ratings and games played are looked at there.
+		// Chess960 goes by Chess960 ratings once settled (see perfFor).
 	search:
 		for _, v := range params.variants() {
 			for _, c := range params.clocks() {
-				perf := perfOf(v, c.speed)
-				l, h, ok := rangeAt(perf)
+				l, h, ok := rangeAt(v, c.speed)
 				if !ok {
-					if !slices.Contains(unrated, perf) {
-						unrated = append(unrated, perf)
+					if !slices.Contains(unrated, c.speed) {
+						unrated = append(unrated, c.speed)
 					}
 					continue
 				}
 				var fit, declined []User
 				for _, u := range bots {
 					id := strings.ToLower(u.ID)
-					if id == "" || id == me || !params.fits(u, perf, l, h, exclude) {
+					if id == "" || id == me || !params.fits(u, v, c.speed, l, h, exclude) {
 						continue
 					}
 					if until := b.restingUntil(id); !until.IsZero() {
@@ -948,9 +955,6 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 		}
 		if len(pool) == 0 {
 			speeds := params.speeds()
-			if params.Variant == "chess960" {
-				speeds = "Chess960" // where its ratings are
-			}
 			msg := fmt.Sprintf("No bot online fits your settings at %s right now (%d online).", speeds, len(bots))
 			wait := seekRetry
 			switch {
@@ -998,7 +1002,7 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			}
 			continue // the bots online may have changed meanwhile
 		}
-		u := params.pick(pool, perfOf(variant, clock.speed), lo, hi)
+		u := params.pick(pool, variant, clock.speed, lo, hi)
 		tried[strings.ToLower(u.ID)+"/"+clock.speed+"/"+variant] = true
 		lastSent = time.Now()
 		cp := params.ChallengeParams
@@ -1076,7 +1080,7 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 // seekOne challenges one bot and waits for the answer.
 func (b *Bot) seekOne(ctx context.Context, sk *seeker, client *Client, u User, speed string, p ChallengeParams, random bool) (accepted bool, id string, next time.Duration) {
 	name := u.DisplayName()
-	rating := u.RatingFor(perfOf(p.Variant, speed))
+	rating := u.RatingFor(perfFor(u, p.Variant, speed))
 	variant, c960 := "", "" // for the status: only Chess960 is named
 	if p.Variant == "chess960" {
 		variant, c960 = p.Variant, " Chess960"

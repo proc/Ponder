@@ -875,7 +875,7 @@ function renderSeekForm() {
   $('#lx-seek-pick').hidden = !random;
   $('#lx-seek-speed').textContent = random ? `random: ${seekSpeed()}` : seekSpeed();
   $('#lx-seek-rated-sub').textContent = $('#lx-seek-rated').value === 'random' ? 'each challenge at random' : '';
-  $('#lx-seek-variant-sub').textContent = { chess960: 'by Chess960 ratings', random: 'each challenge at random' }[$('#lx-seek-variant').value] ?? '';
+  $('#lx-seek-variant-sub').textContent = { random: 'each challenge at random' }[$('#lx-seek-variant').value] ?? '';
   renderSeekGames();
 }
 for (const box of Object.values(SEEK_CHIPS)) {
@@ -1020,9 +1020,8 @@ function renderSeek() {
   const box = $('#lx-seek-state');
   box.hidden = !on;
   if (on) {
-    // Chess960 has one rating for every speed: the range is at that.
-    const at = seek.variant === 'chess960' ? 'Chess960' : seek.speed;
-    const what = seek.variant === 'chess960' ? `, ${seek.speed}` : seek.variant === 'random' ? ', standard or Chess960' : '';
+    const at = seek.speed;
+    const what = seek.variant === 'chess960' ? ', Chess960' : seek.variant === 'random' ? ', standard or Chess960' : '';
     const range = (seek.minRating || seek.maxRating
       ? `${seek.minRating || 'any'}–${seek.maxRating || 'any'} ${at}`
       : `any ${at} rating`) + what;
