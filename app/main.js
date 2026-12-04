@@ -1415,6 +1415,23 @@ ipcMain.handle('lichess:configure', () => {
   return backend.request('lichessConfigure', { engine: lichessEngine(settings), policy: settings.policy, greeting: lichessGreeting(settings), ponder: settings.ponder !== false, draw: settings.draw, challengeTimeout: challengeTimeout(settings) });
 });
 
+// What the page keeps (settings, layout, match history) is in the window's
+// localStorage. A browser signed in starts from it, and what the browser
+// saves is put there too; the window itself takes it up when next started.
+const pageStorage = {
+  async read() {
+    if (!win || win.isDestroyed() || win.webContents.isLoading()) return null;
+    return win.webContents.executeJavaScript('({ ...localStorage })');
+  },
+  async write({ set, remove }) {
+    if (!win || win.isDestroyed()) throw new Error('The Ponder window is closed');
+    await win.webContents.executeJavaScript(`((p) => {
+      for (const [k, v] of Object.entries(p.set)) localStorage.setItem(k, v);
+      for (const k of p.remove) localStorage.removeItem(k);
+    })(${scriptJSON({ set, remove })})`);
+  },
+};
+
 // Ponder in a browser over Tailscale (web.js): on or off, the port, and who
 // may sign in. Only the window may change these, never a browser.
 ipcMain.handle('web:settings', () => web.status());
@@ -1619,7 +1636,7 @@ app.whenReady().then(() => {
   });
   backend.start();
   applyDatabase(loadDatabase()).catch(() => {});
-  web = webAccess.create({ handlers, userData: app.getPath('userData') });
+  web = webAccess.create({ handlers, userData: app.getPath('userData'), storage: pageStorage });
   web.start();
   createWindow();
   app.on('activate', () => {

@@ -8,6 +8,41 @@
 (() => {
   if (window.board) return; // in the window: preload.js has done this
 
+  // What the page keeps (settings, layout, match history) is in
+  // localStorage, and the window's is the one that counts: this browser's
+  // is made the same before any other script reads it (the server sent it
+  // as web-storage.js), and what is saved here from now on is sent back.
+  const kept = window.__ponderStorage;
+  delete window.__ponderStorage;
+  if (kept && typeof kept === 'object') {
+    const setItem = Storage.prototype.setItem, removeItem = Storage.prototype.removeItem;
+    try {
+      localStorage.clear();
+      for (const [k, v] of Object.entries(kept)) setItem.call(localStorage, k, v);
+    } catch { /* storage is full or off: the page goes on with what it has */ }
+    let set = {}, remove = new Set(), timer = null;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = null;
+      if (!Object.keys(set).length && !remove.size) return;
+      const body = JSON.stringify({ set, remove: [...remove] });
+      set = {};
+      remove = new Set();
+      // keepalive: it still goes when the tab is being closed (up to 64 KB).
+      fetch('/api/storage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < 60000 }).catch(() => {});
+    };
+    const soon = () => { timer ??= setTimeout(flush, 400); };
+    Storage.prototype.setItem = function (k, v) {
+      setItem.call(this, k, v);
+      if (this === localStorage) { set[String(k)] = String(v); remove.delete(String(k)); soon(); }
+    };
+    Storage.prototype.removeItem = function (k) {
+      removeItem.call(this, k);
+      if (this === localStorage) { delete set[String(k)]; remove.add(String(k)); soon(); }
+    };
+    addEventListener('pagehide', flush);
+  }
+
   function decode(v, depth = 0) {
     if (!v || typeof v !== 'object' || depth > 3) return v;
     if (typeof v.__bytes === 'string') return Uint8Array.from(atob(v.__bytes), (c) => c.charCodeAt(0));

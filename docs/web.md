@@ -78,8 +78,12 @@ plain `http://` inside it.
   folder, and Settings → Web itself.
 - **Voice commands** and reading the clipboard need an `https://` page, so
   they are left to the window. Paste asks for the text instead.
-- The window and each browser show the same game, but each keeps its own
-  appearance settings.
+- **Settings and history** – a browser starts from the window's: its
+  appearance, layout, match history, puzzle results and every other
+  setting, as they are when the page is opened. What you change in the
+  browser is saved to the computer too; the window itself takes those
+  changes up the next time Ponder is started, and a page already open
+  elsewhere does when reloaded.
 
 ## For developers
 

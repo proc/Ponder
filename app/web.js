@@ -220,8 +220,10 @@ function readBody(req, limit) {
 // create({ handlers, userData, load, save }): the server and its settings.
 //   handlers  channel → the function given to ipcMain.handle
 //   userData  the app's data folder (uploads are kept in it)
+//   storage   the window's own settings and history (its localStorage):
+//             read() → { key: text }, or null; write({ set, remove })
 // ---------------------------------------------------------------------------
-function create({ handlers, userData }) {
+function create({ handlers, userData, storage }) {
   const settingsFile = path.join(userData, 'web.json');
   const uploadDir = path.join(userData, 'web-uploads');
   const sessions = new Map(); // token → { login, name, expires }; login '' is a password sign-in
@@ -353,8 +355,9 @@ function create({ handlers, userData }) {
   function servePage(res) {
     let html;
     try { html = fs.readFileSync(path.join(RENDERER, 'index.html'), 'utf8'); } catch { return send(res, 500, 'text/plain', 'The page is missing'); }
+    // web-storage.js (made here, below) comes first: the bridge needs it.
     html = html
-      .replace('<script src="load-guard.js"></script>', '<script src="load-guard.js"></script>\n  <script src="web-bridge.js"></script>')
+      .replace('<script src="load-guard.js"></script>', '<script src="load-guard.js"></script>\n  <script src="web-storage.js"></script>\n  <script src="web-bridge.js"></script>')
       .replace('<body class="', '<body class="in-browser ');
     send(res, 200, TYPES['.html'], html, { 'X-Frame-Options': 'DENY' });
   }
@@ -370,6 +373,30 @@ function create({ handlers, userData }) {
       const event = { web: true, user, sender: { id: -1, isDestroyed: () => true, send() {} } };
       const data = await fn(event, ...(Array.isArray(call.args) ? call.args : []));
       json(res, 200, { ok: true, data: encode(data ?? null) });
+    } catch (err) {
+      json(res, 200, { ok: false, error: String(err?.message ?? err) });
+    }
+  }
+
+  // What the page keeps – appearance, layout, match history, puzzle
+  // results, every setting – is in the window's localStorage, and a browser
+  // has its own, empty. So the page in a browser starts from the window's
+  // (web-storage.js, a script holding it all), and what it then saves is
+  // sent back (/api/storage) and kept in the window's too.
+  async function storageScript(res) {
+    let kept = null;
+    try { kept = await storage.read(); } catch { /* the page keeps its own */ }
+    send(res, 200, TYPES['.js'], `window.__ponderStorage = ${JSON.stringify(kept ?? null)};\n`);
+  }
+  async function storageSave(req, res) {
+    let patch;
+    try { patch = JSON.parse((await readBody(req, 32 * 1024 * 1024)).toString('utf8')); } catch { return json(res, 400, { ok: false, error: 'Bad request' }); }
+    const set = {};
+    for (const [k, v] of Object.entries(patch?.set && typeof patch.set === 'object' ? patch.set : {})) set[String(k)] = String(v);
+    const remove = (Array.isArray(patch?.remove) ? patch.remove : []).map(String);
+    try {
+      await storage.write({ set, remove });
+      json(res, 200, { ok: true, data: null });
     } catch (err) {
       json(res, 200, { ok: false, error: String(err?.message ?? err) });
     }
@@ -454,10 +481,12 @@ function create({ handlers, userData }) {
 
     if (url.pathname === '/api/invoke' && post) return invoke(req, res, user);
     if (url.pathname === '/api/upload' && post) return upload(req, res, url);
+    if (url.pathname === '/api/storage' && post) return storageSave(req, res);
     if (url.pathname === '/api/events' && !post) return events(req, res, session);
     if (url.pathname === '/api/me' && !post) return json(res, 200, { ok: true, data: user });
     if (post) return send(res, 404, 'text/plain', 'Not found');
     if (url.pathname === '/' || url.pathname === '/index.html') return servePage(res);
+    if (url.pathname === '/web-storage.js') return storageScript(res);
     let rel;
     try { rel = decodeURIComponent(url.pathname); } catch { return send(res, 400, 'text/plain', 'Bad request'); }
     const file = path.join(RENDERER, path.normalize(rel));
