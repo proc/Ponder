@@ -42,6 +42,8 @@ type harness struct {
 	cfg   Config
 	// Every engineInfo event, in order.
 	engineInfos []game.EngineInfo
+	// Every engineTelemetry event, in order.
+	telemetry []game.EngineTelemetry
 	// Every ponderHit event, and how many moves the board showed then.
 	ponderHits  []PonderHit
 	hitsShownAt []int
@@ -72,6 +74,8 @@ func newHarness(t *testing.T, policy Policy) *harness {
 			case "engineInfo":
 				h.infos++
 				h.engineInfos = append(h.engineInfos, data.(game.EngineInfo))
+			case "engineTelemetry":
+				h.telemetry = append(h.telemetry, data.(game.EngineTelemetry))
 			case "lichessBotGameStart":
 				h.gameStarts = append(h.gameStarts, data.(BotGameStart))
 			case "lichessBotMove":

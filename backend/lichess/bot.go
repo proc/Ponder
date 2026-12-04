@@ -1350,9 +1350,10 @@ func (r *runner) startEngine(cfg EngineConfig) error {
 		return errors.New("no engine chosen for Lichess games")
 	}
 	eng, err := uci.Start(cfg.Path, cfg.Args, uci.Handlers{
-		OnInfo:     r.onInfo,
-		OnPonder:   r.onPonder,
-		OnBestMove: r.onBestMove,
+		OnInfo:      r.onInfo,
+		OnTelemetry: r.onTelemetry,
+		OnPonder:    r.onPonder,
+		OnBestMove:  r.onBestMove,
 		OnExit: func() {
 			r.setMessage("The engine stopped unexpectedly")
 		},
@@ -1668,6 +1669,10 @@ func (r *runner) engineCommandsLocked(st GameState) []string {
 	flush := func() {
 		cmds = append(cmds, r.pendingOpts...)
 		r.pendingOpts = nil
+		// The search in detail, for the visualizer, while this game is shown.
+		if r.eng != nil {
+			cmds = append(cmds, r.eng.TelemetrySync(uci.TelemetryWanted() && r.b.watching == r.id)...)
+		}
 	}
 	switch {
 	case ourTurn && canMove && r.thinking != n:
@@ -1863,12 +1868,42 @@ func (r *runner) onInfo(in uci.Info) {
 			return
 		}
 		r.lastStats = now
-		out = game.EngineInfo{Side: r.side(), Depth: in.Depth, Nodes: in.Nodes, NPS: in.NPS, Ply: n, Stats: true, Pondering: pondering}
+		out = game.EngineInfo{Side: r.side(), Depth: in.Depth, SelDepth: in.SelDepth, Nodes: in.Nodes, NPS: in.NPS, TimeMs: in.TimeMs, Ply: n, Stats: true, Pondering: pondering}
 		out.SetHash(in)
+		if !pondering {
+			out.SetCurrMove(in, r.pos)
+		}
 	}
 	b.mu.Unlock()
 	if b.hooks.Emit != nil {
 		b.hooks.Emit("engineInfo", out)
+	}
+}
+
+// onTelemetry passes on what the engine says of its search in detail, while
+// its game is shown.
+func (r *runner) onTelemetry(t uci.Telemetry) {
+	b := r.b
+	b.mu.Lock()
+	n := len(r.moves)
+	pondering := r.pondering != "" && r.ponderBase == n && r.pos.Turn != r.color
+	if (!pondering && r.thinking != n) || b.watching != r.id {
+		b.mu.Unlock()
+		return
+	}
+	pos := r.pos
+	if pondering {
+		reply, err := parseMove(&r.pos, r.pondering)
+		if err != nil {
+			b.mu.Unlock()
+			return
+		}
+		pos = r.pos.Make(reply)
+	}
+	out := game.NewEngineTelemetry(r.color, n, pondering, t, pos)
+	b.mu.Unlock()
+	if b.hooks.Emit != nil {
+		b.hooks.Emit("engineTelemetry", out)
 	}
 }
 

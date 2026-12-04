@@ -49,14 +49,24 @@ type Info struct {
 	HasHashfull bool
 	Hashfull    int
 	HashMB      int
+	// Threads: the engine's Threads option as last set (or its default),
+	// 0 when it has none.
+	Threads int
+	// CurrMove: the root move being searched ("currmove", UCI) and its
+	// number among the root moves, when the engine says.
+	CurrMove       string
+	CurrMoveNumber int
 }
 
 // Handlers receive asynchronous engine output. They are called from the
 // engine's reader goroutine.
 type Handlers struct {
-	OnInfo     func(Info)
-	OnString   func(text string) // free-text "info string ..." messages
-	OnBestMove func(move string)
+	OnInfo   func(Info)
+	OnString func(text string) // free-text "info string ..." messages
+	// OnTelemetry receives Esper's telemetry lines (see Telemetry), which
+	// never reach OnString; without it they are dropped.
+	OnTelemetry func(Telemetry)
+	OnBestMove  func(move string)
 	// OnPonder, when set, is called just before OnBestMove with the reply
 	// the engine expects ("bestmove e2e4 ponder e7e5"), or "" without one.
 	OnPonder func(move string)
@@ -71,15 +81,18 @@ type Engine struct {
 	// confirmed it took them.
 	Applied []OptionSetting
 
-	hashMB   atomic.Int64 // the Hash option's value, read by the info reader
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	h        Handlers
-	uciok    chan struct{}
-	readyok  chan struct{}
-	done     chan struct{}
-	mu       sync.Mutex
-	quitting bool
+	hashMB  atomic.Int64 // the Hash option's value, read by the info reader
+	threads atomic.Int64 // the Threads option's value, likewise
+	// telemetry: the Telemetry option as last sent: 0 unknown, 1 off, 2 on.
+	telemetry atomic.Int32
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	h         Handlers
+	uciok     chan struct{}
+	readyok   chan struct{}
+	done      chan struct{}
+	mu        sync.Mutex
+	quitting  bool
 }
 
 const handshakeTimeout = 10 * time.Second
@@ -170,6 +183,12 @@ func (e *Engine) read(r io.Reader) {
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, TelemetryPrefix) {
+			if t, ok := parseTelemetry(line); ok && e.h.OnTelemetry != nil {
+				e.h.OnTelemetry(t)
+			}
+			continue
+		}
 		f := strings.Fields(line)
 		if len(f) == 0 {
 			continue
@@ -187,6 +206,7 @@ func (e *Engine) read(r io.Reader) {
 			}
 		case "uciok":
 			e.noteHash(nil)
+			e.noteTelemetry(nil)
 			signal(e.uciok)
 		case "readyok":
 			signal(e.readyok)
@@ -205,6 +225,7 @@ func (e *Engine) read(r io.Reader) {
 			if e.h.OnInfo != nil {
 				if info, ok := parseInfo(rest); ok {
 					info.HashMB = int(e.hashMB.Load())
+					info.Threads = int(e.threads.Load())
 					e.h.OnInfo(info)
 				}
 			}
@@ -387,6 +408,7 @@ func (e *Engine) ApplyOptions(opts map[string]string, skip ...string) error {
 	}
 	e.Applied = plan
 	e.noteHash(plan)
+	e.noteTelemetry(plan)
 	return nil
 }
 
@@ -422,25 +444,34 @@ func (e *Engine) OptionChanges(opts map[string]string, skip ...string) []OptionS
 	}
 	e.Applied = plan
 	e.noteHash(plan)
+	e.noteTelemetry(plan)
 	return out
 }
 
-// noteHash records the hash table's size: the Hash value in applied, or
-// else the engine's default.
+// noteHash records the hash table's size and the number of search
+// threads: the Hash and Threads values in applied, or else the engine's
+// defaults.
 func (e *Engine) noteHash(applied []OptionSetting) {
 	for _, o := range e.Options {
-		if !strings.EqualFold(o.Name, "Hash") || o.Type != "spin" {
+		var into *atomic.Int64
+		switch {
+		case o.Type != "spin":
+			continue
+		case strings.EqualFold(o.Name, "Hash"):
+			into = &e.hashMB
+		case strings.EqualFold(o.Name, "Threads"):
+			into = &e.threads
+		default:
 			continue
 		}
 		v := o.Default
 		for _, s := range applied {
-			if strings.EqualFold(s.Name, "Hash") {
+			if strings.EqualFold(s.Name, o.Name) {
 				v = s.Value
 			}
 		}
 		n, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-		e.hashMB.Store(n)
-		return
+		into.Store(n)
 	}
 }
 
@@ -594,6 +625,13 @@ func parseInfo(f []string) (Info, bool) {
 			useful = true
 		case "seldepth":
 			in.SelDepth = int(next())
+		case "currmove":
+			if i+1 < len(f) {
+				i++
+				in.CurrMove = f[i]
+			}
+		case "currmovenumber":
+			in.CurrMoveNumber = int(next())
 		case "nodes":
 			in.Nodes = next()
 		case "nps":

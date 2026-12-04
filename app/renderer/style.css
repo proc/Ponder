@@ -4090,3 +4090,37 @@ body.ai-off #btn-ai, body.ai-off #ai-handle, body.ai-off #ai-panel, body.ai-off 
 #web-host.off :is(.db-file, .web-who, .web-pass) { opacity: 0.5; }
 .web-pass-set { flex: 0 1 60%; display: flex; gap: 0.4rem; justify-content: flex-end; }
 .web-pass-set input { flex: 1; min-width: 0; font-size: 0.85rem; }
+
+/* The engine window's visualizer (engine-viz.js): its button in the header,
+   and the scene in place of the lines when it is on. */
+.engine .viz-toggle {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%;
+  background: var(--fill); color: var(--muted); cursor: pointer;
+}
+.engine .viz-toggle svg { width: 1rem; height: 1rem; }
+.engine .viz-toggle:hover { background: var(--fill-2); color: var(--text); }
+.engine .viz-toggle[aria-pressed="true"] {
+  color: #fff; background: linear-gradient(135deg, #22d3ee, #a855f7 55%, #ec4899);
+  box-shadow: 0 0 10px rgb(168 85 247 / .45);
+}
+.engine .viz-stage { display: none; }
+.engine.viz { max-height: 52%; }
+.engine.viz > .engine-sum, .engine.viz > .engine-wdl, .engine.viz > .lines, .engine.viz > .messages { display: none; }
+.engine.viz .viz-stage {
+  display: block; position: relative; flex: 1 1 auto; height: clamp(13rem, 30vh, 24rem); min-height: 9rem;
+  margin: 0.15rem -0.45rem -0.35rem; border-radius: 10px; overflow: hidden; background: #06070d;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .05); cursor: zoom-in;
+}
+.engine.viz .viz-stage canvas { position: absolute; inset: 0; display: block; }
+.engine.floating.viz .viz-stage { height: 20rem; }
+.engine.floating.viz.sized .viz-stage { height: auto; }
+.engine.floating.viz.folded .viz-stage { display: none; }
+.engine.viz:fullscreen { max-height: none; width: 100vw; height: 100vh; padding: 0.6rem 0.8rem 0.8rem; background: #06070d; color: #e6e8f0; }
+.engine.viz:fullscreen .viz-stage { height: auto; margin: 0.3rem 0 0; cursor: zoom-out; }
+.engine.viz:fullscreen .float-grip, .engine.viz:fullscreen .float-toggle { display: none; }
+.engine.viz .viz-tip {
+  position: absolute; z-index: 2; max-width: 18rem; padding: 0.35rem 0.55rem; border-radius: 7px;
+  background: rgb(14 16 28 / .94); color: #e6e8f0; font-size: 0.74rem; line-height: 1.35; white-space: pre-line;
+  box-shadow: 0 0 0 1px rgb(168 85 247 / .35), 0 6px 18px rgb(0 0 0 / .45); pointer-events: none;
+}

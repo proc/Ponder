@@ -1054,6 +1054,17 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			n += bot.UpdateEngineOptions(a.Path, a.Args, a.Options)
 		}
 		return map[string]int{"engines": n}, nil
+	case "engineViz":
+		// The engine window's visualizer was shown or hidden: engines that
+		// can describe their search in detail (Esper's Telemetry option) are
+		// asked to from their next search on, in the game on the board and
+		// in the Lichess game shown.
+		var a struct{ On bool }
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		uci.SetTelemetryWanted(a.On)
+		return nil, nil
 	case "lichessDisconnect":
 		var a struct{ Resign bool }
 		if err := decode(&a); err != nil {

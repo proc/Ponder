@@ -31,3 +31,22 @@ func TestHashMB(t *testing.T) {
 		t.Fatalf("back to default: %d", e.HashMB())
 	}
 }
+
+func TestThreads(t *testing.T) {
+	e := &Engine{Options: []Option{{Name: "Threads", Type: "spin", Default: "1"}, {Name: "Hash", Type: "spin", Default: "16"}}}
+	e.noteHash(nil)
+	if n := e.threads.Load(); n != 1 {
+		t.Fatalf("default: %d", n)
+	}
+	e.OptionChanges(map[string]string{"threads": "8"})
+	if n := e.threads.Load(); n != 8 || e.HashMB() != 16 {
+		t.Fatalf("set: threads %d hash %d", n, e.HashMB())
+	}
+}
+
+func TestParseCurrMove(t *testing.T) {
+	in, ok := parseInfo(strings.Fields("info depth 24 seldepth 31 currmove g1f3 currmovenumber 3 nodes 5000"))
+	if !ok || in.CurrMove != "g1f3" || in.CurrMoveNumber != 3 || in.SelDepth != 31 || in.Nodes != 5000 {
+		t.Fatalf("currmove: %+v", in)
+	}
+}

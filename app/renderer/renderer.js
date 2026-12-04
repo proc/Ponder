@@ -2117,6 +2117,8 @@ function renderEngineInfo() {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
       });
     }
+    // The visualizer's button, and its scene when it is on.
+    window.engineViz?.sync(side, panel);
     // Its rows have changed its height: keep the floating window in view.
     if (panel.classList.contains('floating')) placeEngineFloat(panel);
   }
@@ -2794,6 +2796,7 @@ function applyState(next) {
   // A Lichess game is shown from your engine's side.
   if (newGame && next.external) flipped = next.external.side === 'black';
   if (prev) playStateSounds(prev, next, newGame);
+  window.engineViz?.state(prev, next, newGame);
   syncKeepAwake();
   if (gameOverFor != null && (newGame || next.result === '*')) hideGameOver();
   // The board's game going on (or another taking the board) ends its result
@@ -2836,6 +2839,7 @@ api.onEvent((event, data) => {
     applyState(data);
   } else if (event === 'ponderHit') {
     // With the opponent's move, before the engine has said anything more.
+    window.engineViz?.ponderHit(data);
     noteEngineSearch({ ...data, ponderHit: true });
     popPonderHit(data);
     renderEngineInfo(); // the count of hits under the header
@@ -2843,6 +2847,7 @@ api.onEvent((event, data) => {
     // The move an engine chose comes with its last line when there was one;
     // otherwise only the moves (for the arrows) are new.
     const prev = engineInfo[data.side];
+    window.engineViz?.feed(data);
     noteEngineSearch(data);
     if (data.ponderHit) popPonderHit(data);
     if (data.stats) {
@@ -2883,6 +2888,9 @@ api.onEvent((event, data) => {
       renderEvalBar();
       scheduleMoveScores();
     }
+  } else if (event === 'engineTelemetry') {
+    // An engine's search in detail (Esper's telemetry): for the visualizer only.
+    window.engineViz?.telemetry(data);
   } else if (event === 'analysis') {
     // Only results for the position we asked about count.
     if (analysis.on && !analysis.held && data.fen === analysis.sentFen) {

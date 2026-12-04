@@ -182,6 +182,12 @@ type EngineInfo struct {
 	// Stats: only the depth and the counts are new (a line of the search
 	// without moves); the rest stays as it was.
 	Stats bool `json:"stats,omitempty"`
+	// Threads: the engine's search threads (its Threads option), when it
+	// has one. CurrMove: the root move it is searching (SAN) and its number
+	// among the root moves, when the engine says.
+	Threads        int    `json:"threads,omitempty"`
+	CurrMove       string `json:"currMove,omitempty"`
+	CurrMoveNumber int    `json:"currMoveNumber,omitempty"`
 }
 
 type current struct {
@@ -200,6 +206,7 @@ type current struct {
 	reason    string
 	started   time.Time
 	lastInfo  [2]time.Time
+	lastStats [2]time.Time
 	opening   string
 	ended     bool      // the game has finished, been aborted or abandoned
 	loaded    bool      // opened from a PGN file, for viewing only
@@ -337,10 +344,11 @@ func (m *Manager) NewGame(cfg Config) error {
 // ready for the game: its options set and told a new game begins.
 func (m *Manager) startEngine(gen int, side chess.Color, seat int, p PlayerConfig) (*uci.Engine, error) {
 	e, err := uci.Start(p.EnginePath, p.EngineArgs, uci.Handlers{
-		OnInfo:     func(in uci.Info) { m.onInfo(gen, side, seat, in) },
-		OnBestMove: func(mv string) { m.onBestMove(gen, side, seat, mv) },
-		OnString:   func(text string) { m.onString(gen, side, seat, text) },
-		OnExit:     func() { m.onEngineExit(gen, side, seat) },
+		OnInfo:      func(in uci.Info) { m.onInfo(gen, side, seat, in) },
+		OnBestMove:  func(mv string) { m.onBestMove(gen, side, seat, mv) },
+		OnString:    func(text string) { m.onString(gen, side, seat, text) },
+		OnTelemetry: func(t uci.Telemetry) { m.onTelemetry(gen, side, seat, t) },
+		OnExit:      func() { m.onEngineExit(gen, side, seat) },
 	})
 	if err != nil {
 		return nil, err
@@ -508,6 +516,10 @@ func (m *Manager) startTurnLocked() {
 			engine.Send(c)
 		}
 		g.pendingOpts[side] = nil
+		// The search in detail, for the visualizer, from engines that can.
+		for _, c := range engine.TelemetrySync(uci.TelemetryWanted()) {
+			engine.Send(c)
+		}
 		engine.Go(g.positionCmd(), g.goCmd(side))
 	}
 	m.emitStateLocked()
@@ -779,7 +791,20 @@ func (m *Manager) onInfo(gen int, side chess.Color, seat int, in uci.Info) {
 	}
 	// Engines can send thousands of lines a second; the UI needs a few.
 	now := time.Now()
-	if len(in.PV) == 0 || now.Sub(g.lastInfo[side]) < 80*time.Millisecond {
+	if len(in.PV) == 0 {
+		// No moves: how deep and how fast it goes, and the root move it is
+		// on, for the window's header and its visualizer.
+		if now.Sub(g.lastStats[side]) < 80*time.Millisecond || (in.Depth == 0 && in.Nodes == 0) {
+			return
+		}
+		g.lastStats[side] = now
+		out := EngineInfo{Side: colorNames[side], Depth: in.Depth, SelDepth: in.SelDepth, Nodes: in.Nodes, NPS: in.NPS, TimeMs: in.TimeMs, Ply: len(g.moves), Stats: true}
+		out.SetHash(in)
+		out.SetCurrMove(in, g.pos)
+		m.emit("engineInfo", out)
+		return
+	}
+	if now.Sub(g.lastInfo[side]) < 80*time.Millisecond {
 		return
 	}
 	g.lastInfo[side] = now
@@ -842,6 +867,17 @@ func OpeningName(text string) string {
 		return strings.TrimSpace(text)
 	}
 	return ""
+}
+
+// onTelemetry passes on what the engine says of its search in detail.
+func (m *Manager) onTelemetry(gen int, side chess.Color, seat int, t uci.Telemetry) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g := m.g
+	if !m.fromSeat(gen, side, seat) || g.over() || g.pos.Turn != side {
+		return
+	}
+	m.emit("engineTelemetry", NewEngineTelemetry(side, len(g.moves), false, t, g.pos))
 }
 
 func (m *Manager) onString(gen int, side chess.Color, seat int, text string) {
@@ -1474,9 +1510,21 @@ func (m *Manager) Takeback() error {
 	return nil
 }
 
-// SetHash takes the hash table's size and fullness from in.
+// SetCurrMove names the root move being searched in pos, in SAN.
+func (o *EngineInfo) SetCurrMove(in uci.Info, pos chess.Position) {
+	if in.CurrMove == "" {
+		return
+	}
+	if mv, err := pos.ParseUCIMove(in.CurrMove); err == nil {
+		o.CurrMove, o.CurrMoveNumber = pos.SAN(mv), in.CurrMoveNumber
+	}
+}
+
+// SetHash takes the hash table's size and fullness from in, and the
+// engine's thread count.
 func (o *EngineInfo) SetHash(in uci.Info) {
 	o.HashMB = in.HashMB
+	o.Threads = in.Threads
 	if in.HasHashfull {
 		n := in.Hashfull
 		o.Hashfull = &n
