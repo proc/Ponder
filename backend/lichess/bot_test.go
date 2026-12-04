@@ -581,9 +581,9 @@ func TestOneChallengeAtATime(t *testing.T) {
 	}
 }
 
-func TestSeekWaitsAMinuteBetweenChallenges(t *testing.T) {
+func TestSeekWaitsBetweenChallenges(t *testing.T) {
 	seekAnswerTimeout, seekPause, seekRetry, seekGap = 5*time.Second, 20*time.Millisecond, 200*time.Millisecond, 600*time.Millisecond
-	defer func() { seekGap = time.Minute }()
+	defer func(d time.Duration) { seekGap = d }(seekGap)
 	h := newHarness(t, Policy{})
 	h.fake.Online = []fake.OnlineBot{{Name: "grumpy", Rating: 1700}, {Name: "picky", Rating: 1750}}
 	h.connect()
@@ -591,7 +591,7 @@ func TestSeekWaitsAMinuteBetweenChallenges(t *testing.T) {
 	if err := h.bot.StartSeek(SeekParams{ChallengeParams: ChallengeParams{Limit: 180, Increment: 2, Color: "random"}}); err != nil {
 		t.Fatal(err)
 	}
-	// (A short pause after the answer counts down too; then the rest of the minute.)
+	// (A short pause after the answer counts down too; then the rest of the gap.)
 	h.waitFor("waiting after the first answer", func(s Status) bool {
 		return s.Seek != nil && s.Seek.Tried == 1 && s.Seek.Phase == "pause" && time.Until(time.UnixMilli(s.Seek.NextAt)) > 300*time.Millisecond
 	})

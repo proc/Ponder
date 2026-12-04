@@ -1003,7 +1003,7 @@ function renderChallengeLocks() {
   const out = lx.status.outgoing?.[0];
   const seekBusy = out && !lx.status.seek?.active ? `Your engine's challenge to ${out.user} is waiting for an answer: cancel it first` : '';
   $('#lx-seek-go').disabled = Boolean(seekBusy);
-  $('#lx-seek-go').title = seekBusy || 'Challenge a random bot online that fits these settings, one a minute at most; if it declines or does not answer, try another until one accepts. With several games asked for it keeps challenging while your engine has room for another game at once';
+  $('#lx-seek-go').title = seekBusy || 'Challenge a random bot online that fits these settings, one every 30 seconds at most; if it declines or does not answer, try another until one accepts. With several games asked for it keeps challenging while your engine has room for another game at once';
   const mb = meBusy();
   if ($('#lx-me-send')) { $('#lx-me-send').disabled = Boolean(mb); $('#lx-me-send').title = mb; }
 }

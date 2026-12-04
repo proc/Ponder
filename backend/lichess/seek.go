@@ -432,7 +432,7 @@ type SeekStatus struct {
 	//   looking  reading the bots online, to pick one
 	//   sending  sending a challenge to Current
 	//   waiting  Challenge is out, waiting for an answer
-	//   pause    between challenges (after an answer, or one a minute at most)
+	//   pause    between challenges (after an answer, or one every 30 seconds at most)
 	//   playing  in as many games as it may play at once
 	//   nobots   no bot online fits the settings; it looks again at NextAt
 	//   limited  Lichess refused a challenge for too many requests; none until NextAt
@@ -546,7 +546,7 @@ func waitText(d time.Duration) string {
 var (
 	seekAnswerTimeout = 30 * time.Second // then the challenge is cancelled
 	seekPause         = 3 * time.Second  // after a failed request
-	seekGap           = time.Minute      // at least this long from one challenge to the next
+	seekGap           = 30 * time.Second // at least this long from one challenge to the next
 	seekRetry         = 30 * time.Second // when no bot is left to try
 	// A bot challenged once and not playing (it declined, did not answer,
 	// or the challenge failed) is not challenged again for this long, at
@@ -985,13 +985,13 @@ func (b *Bot) runSeek(ctx context.Context, sk *seeker) {
 			}
 			continue
 		}
-		// One challenge a minute at most, however quickly the last was answered.
+		// One challenge every 30 seconds at most, however quickly the last was answered.
 		if wait := time.Until(lastSent.Add(seekGap)); !lastSent.IsZero() && wait > 0 {
 			if !b.seekUpdate(sk, func(st *SeekStatus) {
 				// What became of the last challenge stays said, with the wait.
 				msg := st.Message
 				if st.Phase != "pause" || msg == "" {
-					msg = "One challenge a minute at most: waiting to send the next."
+					msg = "One challenge every 30 seconds at most: waiting to send the next."
 				}
 				st.set("pause", msg, wait)
 			}) {
