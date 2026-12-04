@@ -1,6 +1,6 @@
 {
   "name": "ponder",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A chess GUI for UCI engines, built with Electron and Go",
   "main": "app/main.js",
   "private": true,
