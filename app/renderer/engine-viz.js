@@ -125,7 +125,16 @@
       this.tip.hidden = true;
       this.stage.append(this.tip);
       this.stage.addEventListener('mousemove', (e) => this.hover(e));
-      this.stage.addEventListener('mouseleave', () => { this.tip.hidden = true; });
+      this.stage.addEventListener('mouseleave', () => { this.tip.hidden = true; this.mouse = null; });
+      this.focus = null;    // the thread followed, from the list
+      this.stage.addEventListener('click', (e) => {
+        const r = this.stage.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        const hit = this.hits.find((b) => b.focus != null && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+        this.focus = hit && this.focus !== hit.focus ? hit.focus : null;
+        if (hit) this.hover(e);
+      });
       this.reset();
       new ResizeObserver(() => this.resize()).observe(this.stage);
       this.stage.addEventListener('dblclick', () => {
@@ -256,6 +265,15 @@
       if (d.depth) this.noteDepth(d.depth, now);
       const T = (this.tele ??= { nps: [], eff: new Map(), iterAt: 0 });
       T.d = { ...d, root: Array.isArray(d.root) ? d.root : [], threads: Array.isArray(d.threads) ? d.threads : [] };
+      // What each thread is doing (Esper's telemetry v2): its line, placed.
+      // Pondering, the threads search from after the reply it expects, which
+      // starts the line drawn: theirs go on from it.
+      const pre = pondering && s.pv[0] ? [s.pv[0]] : [];
+      T.act = Array.isArray(d.act) ? d.act.map((a) => {
+        const path = [...pre, ...(a.path ?? [])];
+        return { ...a, path, ply: (a.ply || 0) + pre.length, angles: this.lineAngles(path), key: path.join(' ') };
+      }) : null;
+      if (T.act?.length) s.threads = T.act.length;
       T.at = now;
       if (d.kind === 'iter') T.iterAt = now;
       if (d.nps) { T.nps.push(d.nps); if (T.nps.length > 120) T.nps.shift(); }
@@ -281,10 +299,10 @@
       const s = this.s;
       this.pulse = 1;
       const c = s.pondering ? PAL.violet : gradient((s.depth % 12) / 12);
-      this.waves.push({ r0: this.R * 0.1, r1: this.ringR(s.depth), life: 1, max: 0.9, c, w: 2.5 });
+      this.waves.push({ r0: this.R * 0.1, r1: this.ringR(s.depth), life: 1, max: 0.9, c, w: 1.5 });
       this.banner(`d${s.depth}`, c, 0.7, 'depth');
       const r = this.ringR(s.depth);
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 8; i++) {
         const th = Math.random() * TAU;
         const [x, y] = this.polar(r, th);
         this.spark(x, y, Math.cos(th) * 30, Math.sin(th) * 30, 0.7, 1.4, c);
@@ -305,11 +323,10 @@
       void old;
     }
 
+    // Quietly: a thin gold ring and a word; the search goes on.
     onPonderHit() {
-      this.flashOut(PAL.gold, 0.5);
-      this.banner('PONDER HIT', PAL.gold, 1.8, 'big');
-      this.waves.push({ r0: this.R * 0.12, r1: this.R * 1.05, life: 1, max: 1.1, c: PAL.gold, w: 4 });
-      this.burst(PAL.gold, 140, 1.2);
+      this.waves.push({ r0: this.R * 0.1, r1: this.R * 0.4, life: 1, max: 0.8, c: PAL.gold, w: 1.2 });
+      this.banner('ponder hit', PAL.gold, 1.2, 'note');
     }
 
     // The engine has played its move: the search bursts.
@@ -355,11 +372,22 @@
     // The principal variation's place in the rings
     // ------------------------------------------------------------------
     rootAngle(san) { return hash01(`${this.s.ply}:${san}`) * TAU; }
+    // Where a line's moves sit in the rings: the same moves, the same place,
+    // so a thread down the best line is drawn on it.
+    lineAngles(moves) {
+      const out = [];
+      let th = 0;
+      moves.forEach((san, k) => {
+        th = k === 0 ? this.rootAngle(san) : th + (hash01(moves.slice(0, k + 1).join(' ')) - 0.5) * 1.7 / (1 + 0.25 * k);
+        out.push(th);
+      });
+      return out;
+    }
     targetPV() {
       const pv = this.s.pv;
-      let th = 0;
+      const angles = this.lineAngles(pv);
       pv.forEach((san, k) => {
-        th = k === 0 ? this.rootAngle(san) : th + (hash01(pv.slice(0, k + 1).join(' ')) - 0.5) * 1.7 / (1 + 0.25 * k);
+        const th = angles[k];
         const node = this.pv[k];
         if (node && node.san === san) node.target = th;
         else if (node) { node.san = san; node.target = th; node.a = Math.min(node.a, 0.3); }
@@ -404,7 +432,7 @@
       const T = this.threads.length;
       const perThread = (s.nps || 200000) / Math.max(1, s.threads || 1);
       // The steps a thread takes a second: the engine's speed, on a log scale.
-      const rate = clamp(10 + (Math.log10(Math.max(10, perThread)) - 3) * 26, 8, 140) * (s.pondering ? 0.7 : 1);
+      const rate = clamp(6 + (Math.log10(Math.max(10, perThread)) - 3) * 11, 5, 48) * (s.pondering ? 0.7 : 1);
       const budget = Math.max(1, Math.floor(MAX_STEPS_FRAME / T));
       const tc = this.tctx;
       tc.save();
@@ -420,22 +448,62 @@
       tc.restore();
     }
 
+    // A thread's real line, when the engine's telemetry has said it lately.
+    realAct(i) {
+      const T = this.tele;
+      if (!T?.act || performance.now() - T.at > 900) return null;
+      const a = T.act[i];
+      return a && a.path.length ? a : null;
+    }
+
+    // Puts a thread on its real line: the moves it is down, as the engine
+    // said, drawn into the tree; it searches on beneath them from there.
+    pin(t, a, tc) {
+      const len = a.path.length;
+      t.stack[0] = a.angles[0];
+      for (let j = 1; j <= len; j++) t.stack[j] = a.angles[j - 1];
+      t.level = len;
+      t.realLen = len;
+      t.root = a.path[0];
+      t.target = clamp(Math.max(a.ply, len + 1) + (Math.random() < 0.3 ? 1 : 0), len + 1, 64);
+      t.qs = Boolean(a.qs);
+      if (t.key !== a.key) {
+        t.key = a.key;
+        const dim = this.focus != null && this.focus !== t.i ? 0.3 : 1;
+        tc.strokeStyle = rgba(mix(t.c, PAL.white, 0.2), (this.s.pondering ? 0.45 : 0.75) * dim);
+        tc.lineWidth = 2.2;
+        tc.beginPath();
+        tc.moveTo(...this.polar(this.R * 0.075, t.stack[0]));
+        for (let j = 1; j <= len; j++) tc.lineTo(...this.polar(this.ringR(j), t.stack[j]));
+        tc.stroke();
+      }
+      const [x, y] = this.polar(this.ringR(len), t.stack[len]);
+      t.hx = x; t.hy = y;
+    }
+
     step(t, tc) {
       const s = this.s;
       const depth = Math.max(2, s.depth || 3);
+      const real = this.realAct(t.i);
+      t.realLen = real ? t.realLen ?? 0 : 0;
+      // Above its real node, or the engine says it has moved on: back to it.
+      if (real && (t.level <= real.path.length || t.key !== real.key)) { this.pin(t, real, tc); return; }
+      if (!real) { t.key = null; t.qs = false; }
       if (t.level === 0) {
         // A root move: the one the engine names, the best so far, or another.
         const currFresh = s.curr && performance.now() - s.currAt < 1500;
         const T = this.tele?.d;
         const r = Math.random();
-        if (currFresh && r < 0.55) t.stack[0] = this.rootAngle(s.curr) + gauss() * 0.04;
+        t.root = null;
+        if (currFresh && r < 0.55) { t.root = s.curr; t.stack[0] = this.rootAngle(s.curr) + gauss() * 0.04; }
         else if (T?.root.length && r < 0.9) {
           // The root moves as often as the engine spends its effort on them.
           const sum = T.root.reduce((a, m) => a + m.e, 0);
           let u = Math.random() * sum;
           const m = T.root.find((x) => (u -= x.e) <= 0) ?? T.root[0];
+          t.root = m.san;
           t.stack[0] = this.rootAngle(m.san) + gauss() * 0.035;
-        } else if (this.pv.length && r < 0.8) t.stack[0] = this.pv[0].th + gauss() * 0.22;
+        } else if (this.pv.length && r < 0.8) { t.root = this.pv[0].san; t.stack[0] = this.pv[0].th + gauss() * 0.04; }
         else t.stack[0] = Math.random() * TAU;
         // As deep as its own thread has gone, when the engine says.
         const own = T?.threads[t.i];
@@ -447,20 +515,24 @@
         const k = t.level;
         const th0 = t.stack[k];
         // Near the line it knows best, and a little further off ply by ply.
-        const pvTh = this.pv[k + 1]?.th;
+        const pvTh = this.pv[k]?.th;
         let th = th0 + gauss() * (0.05 + 0.5 / (k + 3));
-        if (pvTh != null && Math.abs(angleDiff(th0, this.pv[k]?.th ?? th0)) < 0.08 && Math.random() < 0.6) th = pvTh + gauss() * 0.05;
+        const onPV = k === 0 ? this.pv.length && Math.abs(angleDiff(th0, this.pv[0].th)) < 0.08 : Math.abs(angleDiff(th0, this.pv[k - 1]?.th ?? th0 + 1)) < 0.08;
+        if (pvTh != null && onPV && Math.random() < 0.6) th = pvTh + gauss() * 0.05;
         t.stack[k + 1] = th;
         t.level = k + 1;
         const r0 = k ? this.ringR(k) : this.R * 0.075;
         const r1 = this.ringR(k + 1);
         const [x0, y0] = this.polar(r0, th0);
         const [x1, y1] = this.polar(r1, th);
-        const beyond = k + 1 > depth;
-        const c = beyond ? mix(PAL.pink, PAL.orange, Math.random()) : t.c;
-        const a = (s.pondering ? 0.28 : 0.42) * (beyond ? 0.8 : 1);
+        const beyond = k + 1 > depth || (t.qs && k + 1 > (t.realLen || 0));
+        t.state = beyond ? 'ext' : 'dive';
+        t.nodes = (t.nodes ?? 0) + 1;
+        const c = beyond ? mix(t.c, PAL.orange, 0.55) : t.c;
+        const dim = this.focus != null && this.focus !== t.i ? 0.3 : 1;
+        const a = (s.pondering ? 0.38 : 0.62) * (beyond ? 0.85 : 1) * dim;
         tc.strokeStyle = rgba(c, a);
-        tc.lineWidth = beyond ? 0.8 : Math.max(0.6, 1.6 - k * 0.08);
+        tc.lineWidth = beyond ? 1 : Math.max(0.9, 2.1 - k * 0.08);
         tc.beginPath();
         tc.moveTo(x0, y0);
         const mr = (r0 + r1) / 2;
@@ -470,9 +542,11 @@
         t.hx = x1; t.hy = y1;
         if (t.level >= t.target) {
           // A leaf: a spark, and now and then a store in the hash table.
-          tc.fillStyle = rgba(beyond ? PAL.orange : PAL.white, 0.7);
+          t.state = 'leaf';
+          t.leaves = (t.leaves ?? 0) + 1;
+          tc.fillStyle = rgba(mix(beyond ? PAL.orange : t.c, PAL.white, 0.5), 0.85 * dim);
           tc.beginPath();
-          tc.arc(x1, y1, beyond ? 1.1 : 1.5, 0, TAU);
+          tc.arc(x1, y1, beyond ? 1.4 : 1.9, 0, TAU);
           tc.fill();
           if (Math.random() < 0.08) {
             const filled = Math.round(((s.hashfull ?? 0) / 1000) * this.hashTw.length);
@@ -483,6 +557,7 @@
         // Back up the tree: mostly a ply or two, sometimes to the root.
         const back = Math.random() < 0.06 ? t.level : 1 + Math.floor(-Math.log(1 - Math.random()) * 1.6);
         t.level = Math.max(0, t.level - back);
+        t.state = 'back';
         const own = this.tele?.d.threads[t.i];
         t.target = Math.random() < 0.7 ? t.target : clamp(own ? own + 1 : depth + t.lazy, 1, 64);
       }
@@ -520,7 +595,7 @@
       const tc = this.tctx;
       tc.save();
       tc.globalCompositeOperation = 'destination-out';
-      tc.fillStyle = `rgba(0,0,0,${(1 - Math.exp(-dt * (live ? 2.4 : 1.2))).toFixed(4)})`;
+      tc.fillStyle = `rgba(0,0,0,${(1 - Math.exp(-dt * (live ? 1.3 : 1))).toFixed(4)})`;
       tc.fillRect(0, 0, this.trail.width, this.trail.height);
       tc.restore();
       if (live) this.stepThreads(dt);
@@ -547,6 +622,9 @@
       }
       this.drawTrace(ctx);
       this.drawPanels(ctx, dt, live);
+      this.drawThreadList(ctx, live);
+      // A thread's tip changes as it goes: kept up to date under the pointer.
+      if (this.mouse && !this.tip.hidden) this.hover(this.mouse);
       this.drawHud(ctx, live);
       this.drawBanners(ctx, dt);
       ctx.restore();
@@ -558,8 +636,8 @@
       ctx.fillRect(0, 0, w, h);
       const c = this.s.pondering ? PAL.violet : evalColor(this.s.v);
       const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.5);
-      g.addColorStop(0, rgba(c, live ? 0.16 : 0.08));
-      g.addColorStop(0.5, rgba(mix(c, PAL.violet, 0.6), live ? 0.06 : 0.03));
+      g.addColorStop(0, rgba(c, live ? 0.09 : 0.05));
+      g.addColorStop(0.5, rgba(mix(c, PAL.violet, 0.6), live ? 0.035 : 0.02));
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
@@ -598,7 +676,7 @@
       ctx.lineWidth = 1;
       for (let d = 1; d <= s.depth; d++) {
         const newest = d === s.depth;
-        ctx.strokeStyle = rgba(newest ? gradient((d % 12) / 12) : [140, 160, 220], newest ? 0.4 : 0.05 + 0.08 * (d / s.depth));
+        ctx.strokeStyle = rgba(newest ? gradient((d % 12) / 12) : [140, 160, 220], newest ? 0.24 : 0.03 + 0.05 * (d / s.depth));
         ctx.beginPath();
         ctx.arc(cx, cy, this.ringR(d), 0, TAU);
         ctx.stroke();
@@ -690,11 +768,11 @@
       if (this.s.pondering) ctx.setLineDash([5, 4]);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      ctx.strokeStyle = rgba(c, 0.12);
-      ctx.lineWidth = 8;
+      ctx.strokeStyle = rgba(c, 0.08);
+      ctx.lineWidth = 5;
       this.path(ctx, pts);
-      ctx.strokeStyle = rgba(c, 0.9);
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = rgba(c, 0.72);
+      ctx.lineWidth = 1.5;
       this.path(ctx, pts);
       ctx.setLineDash([]);
       // Its moves; names where there is room.
@@ -759,18 +837,122 @@
         const k = Math.min(1, dt * (live ? 18 : 6));
         t.x += (tx - t.x) * k;
         t.y += (ty - t.y) * k;
-        this.glow(ctx, t.x, t.y, live ? 6 : 4, t.c, live ? 0.95 : 0.5);
+        const focused = this.focus === i;
+        const dim = this.focus != null && !focused ? 0.3 : 1;
+        if (live && t.level > 0) {
+          const pts = [this.polar(this.R * 0.075, t.stack[0])];
+          for (let j = 1; j <= t.level; j++) pts.push(this.polar(this.ringR(j), t.stack[j]));
+          const realN = Math.min(t.realLen || 0, t.level);
+          // Its real moves, as the engine said them, then its search beneath.
+          const head = realN ? pts.slice(0, realN + 1) : pts;
+          const tail = realN ? pts.slice(realN) : [];
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = rgba(t.c, (focused ? 0.3 : 0.16) * dim);
+          ctx.lineWidth = focused ? 8 : 5;
+          this.path(ctx, head, true);
+          ctx.strokeStyle = rgba(mix(t.c, PAL.white, 0.25), 0.9 * dim);
+          ctx.lineWidth = focused ? 2.4 : 1.7;
+          this.path(ctx, head, true);
+          if (tail.length > 1) {
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = rgba(t.qs ? PAL.orange : t.c, 0.6 * dim);
+            ctx.lineWidth = 1.2;
+            this.path(ctx, tail, true);
+            ctx.setLineDash([]);
+          }
+          // The moves of the thread followed, named.
+          const real = this.realAct(i);
+          if (real && (focused || n === 1)) {
+            ctx.globalCompositeOperation = 'source-over';
+            const placed = [];
+            real.path.forEach((san, k) => {
+              const [x, y] = pts[k + 1] ?? [];
+              if (x == null || placed.some(([px, py]) => Math.abs(px - x) < this.font * 2.4 && Math.abs(py - y) < this.font * 1.1)) return;
+              placed.push([x, y]);
+              this.label(ctx, san, x + (x >= this.cx ? 6 : -6), y + 8, rgba(mix(t.c, PAL.white, 0.6), 0.95), this.font * 0.78, x >= this.cx ? 'left' : 'right', 600);
+            });
+            ctx.globalCompositeOperation = 'lighter';
+          }
+        }
+        this.glow(ctx, t.x, t.y, (live ? 9 : 5) * (focused ? 1.4 : 1), t.c, (live ? 1 : 0.5) * dim);
+        // Its number by its head, where there is room.
+        if (live && n <= 12 && this.R > 70 && dim === 1) {
+          const ang = Math.atan2(t.y - this.cy, t.x - this.cx);
+          ctx.globalCompositeOperation = 'source-over';
+          this.label(ctx, String(i + 1), t.x + Math.cos(ang) * 11, t.y + Math.sin(ang) * 11, rgba(mix(t.c, PAL.white, 0.5), 0.95), this.font * 0.72, 'center', 700);
+          ctx.globalCompositeOperation = 'lighter';
+        }
       });
+    }
+
+    // What each thread is doing: the root move it is under, how deep it
+    // is and where it is going. A click on a row follows that thread.
+    drawThreadList(ctx, live) {
+      const n = this.threads.length;
+      const f = this.font;
+      if (!live || !n || this.sw < 300) return;
+      const pad = 9;
+      const top = pad + f * 2.9;
+      const bottom = this.h - this.traceH - this.bandH - f * 3;
+      const rh = Math.round(f * 1.2);
+      const rows = Math.floor((bottom - top) / rh);
+      if (rows < 2) return;
+      const shown = Math.min(n, n > rows ? rows - 1 : rows);
+      const own = this.tele?.d.threads ?? [];
+      const anyReal = this.threads.some((t) => this.realAct(t.i));
+      const w = f * (anyReal ? 13.5 : 9.4);
+      const totalNodes = (this.tele?.act ?? []).reduce((a, x) => a + (x.nodes || 0), 0);
+      ctx.fillStyle = 'rgba(6,7,13,0.62)';
+      ctx.beginPath(); ctx.roundRect(pad - 4, top - 3, w, shown * rh + (n > shown ? rh : 0) + 6, 6); ctx.fill();
+      const glyph = { dive: '↓', ext: '⇣', leaf: '•', back: '↑' };
+      const doing = { dive: 'searching deeper', ext: 'past the depth (extensions, quiescence)', leaf: 'at a leaf', back: 'backing up' };
+      for (let i = 0; i < shown; i++) {
+        const t = this.threads[i];
+        const y = top + i * rh + rh / 2;
+        const dim = this.focus != null && this.focus !== i ? 0.4 : 1;
+        if (this.focus === i) { ctx.fillStyle = rgba(t.c, 0.16); ctx.fillRect(pad - 4, y - rh / 2, w, rh); }
+        ctx.fillStyle = rgba(t.c, dim);
+        ctx.beginPath(); ctx.arc(pad + 3, y, 3, 0, TAU); ctx.fill();
+        this.label(ctx, String(i + 1), pad + 10, y, `rgba(200,210,240,${0.6 * dim})`, f * 0.7, 'left', 600);
+        const real = this.realAct(i);
+        const name = i ? `Thread ${i + 1}` : 'Main thread';
+        const follow = ` · click to ${this.focus === i ? 'show all threads' : 'follow it'}`;
+        if (real) {
+          // Its real line (its first moves), and the ply it is at.
+          const line = real.path.slice(0, 3).join(' ') + (real.path.length > 3 ? ' …' : '');
+          this.label(ctx, line, pad + 10 + f * 1.4, y, rgba(PAL.white, 0.95 * dim), f * 0.74, 'left', 650);
+          this.label(ctx, `${real.qs ? '⇣' : '↓'} ${real.ply}`, pad - 4 + w - 5, y, rgba(real.qs ? PAL.orange : mix(t.c, PAL.white, 0.4), dim), f * 0.72, 'right', 650);
+          const share = totalNodes ? ` (${Math.round((real.nodes / totalNodes) * 100)}%)` : '';
+          this.hits.push({
+            x: pad - 4, y: y - rh / 2, w, h: rh, focus: i,
+            tip: `${name}: ${real.path.join(' ')}${real.null ? ' (null move)' : ''}${real.ply > real.path.length ? ' …' : ''} · at ply ${real.ply}${real.qs ? ', in quiescence' : ''}`
+              + ` · iteration ${real.depth}, selective depth ${real.seldepth}${real.moveNo ? ` · root move ${real.moveNo}` : ''}`
+              + `${real.nodes ? ` · ${count(real.nodes)} nodes${share}` : ''}${follow}`,
+          });
+          continue;
+        }
+        this.label(ctx, t.root ?? '·', pad + 10 + f * 1.4, y, rgba(PAL.white, 0.95 * dim), f * 0.78, 'left', 700);
+        const state = t.state ?? 'dive';
+        this.label(ctx, `${glyph[state]} ${t.level}`, pad + 10 + f * 4.6, y, rgba(state === 'ext' ? PAL.orange : mix(t.c, PAL.white, 0.4), dim), f * 0.74, 'left', 600);
+        if (own[i]) this.label(ctx, `d${own[i]}`, pad - 4 + w - 5, y, `rgba(200,210,240,${0.65 * dim})`, f * 0.66, 'right', 600);
+        this.hits.push({
+          x: pad - 4, y: y - rh / 2, w, h: rh, focus: i,
+          tip: `${name} (as drawn; the engine does not say what its threads search): ${t.root ? `under ${t.root}` : 'under another root move'}, ply ${t.level} of ${t.target}, ${doing[state]}`
+            + `${own[i] ? ` · completed depth ${own[i]}` : ''}${follow}`,
+        });
+      }
+      if (n > shown) this.label(ctx, `+${n - shown} more`, pad + 10, top + shown * rh + rh / 2, 'rgba(200,210,240,0.5)', f * 0.68, 'left', 600);
     }
 
     drawCore(ctx, live) {
       const s = this.s;
       const c = s.pondering ? mix(PAL.violet, PAL.cyan, 0.3) : evalColor(s.v);
       const mateBeat = s.mate ? 0.15 * (0.5 + 0.5 * Math.sin(this.time * 9)) : 0;
-      const r = this.R * 0.075 * (1 + 0.35 * this.pulse + 0.05 * Math.sin(this.time * (live ? 3 : 1.2)) + mateBeat);
+      const r = this.R * 0.06 * (1 + 0.3 * this.pulse + 0.05 * Math.sin(this.time * (live ? 3 : 1.2)) + mateBeat);
       const g = ctx.createRadialGradient(this.cx, this.cy, 0, this.cx, this.cy, r * 3.2);
-      g.addColorStop(0, rgba(PAL.white, live ? 0.95 : 0.6));
-      g.addColorStop(0.25, rgba(c, live ? 0.85 : 0.45));
+      g.addColorStop(0, rgba(PAL.white, live ? 0.8 : 0.5));
+      g.addColorStop(0.25, rgba(c, live ? 0.7 : 0.4));
       g.addColorStop(0.6, rgba(c, 0.18));
       g.addColorStop(1, rgba(c, 0));
       ctx.fillStyle = g;
@@ -1164,6 +1346,7 @@
 
     // The panels' tooltip.
     hover(e) {
+      this.mouse = e;
       const r = this.stage.getBoundingClientRect();
       const x = e.clientX - r.left;
       const y = e.clientY - r.top;
@@ -1184,11 +1367,12 @@
         const t = 1 - b.life;
         const a = Math.min(1, b.life * 2.5) * Math.min(1, t * 8);
         const big = b.kind === 'big';
-        const size = this.font * (big ? 2.1 : b.kind === 'best' ? 1.1 : 0.95) * (1 + (big ? 0.15 * t : 0));
-        const y = big ? this.cy - this.R * 0.25 - t * 10 : b.kind === 'best' ? this.cy + this.R * 0.3 : this.cy - this.R * 0.16;
+        const note = b.kind === 'note';
+        const size = this.font * (big ? 2.1 : b.kind === 'best' ? 1.1 : note ? 0.8 : 0.95) * (1 + (big ? 0.15 * t : 0));
+        const y = big ? this.cy - this.R * 0.25 - t * 10 : b.kind === 'best' ? this.cy + this.R * 0.3 : note ? this.cy + this.R * 0.42 : this.cy - this.R * 0.16;
         ctx.save();
-        ctx.shadowColor = rgba(b.c, 0.9 * a);
-        ctx.shadowBlur = 14;
+        ctx.shadowColor = rgba(b.c, (note ? 0.5 : 0.9) * a);
+        ctx.shadowBlur = note ? 6 : 14;
         this.label(ctx, b.text, this.cx, y, rgba(b.c, a), size, 'center', 800, big ? 0.06 : 0.02);
         ctx.restore();
       }

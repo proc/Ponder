@@ -257,7 +257,7 @@ func TestTelemetryFromEsper(t *testing.T) {
 	kinds := map[string]int{}
 	for _, tl := range got {
 		kinds[tl.Kind]++
-		if tl.V != 1 || len(tl.Threads) != 2 || tl.TM == nil || tl.TM.Hard < tl.TM.Soft || len(tl.Root) == 0 {
+		if tl.V < 1 || len(tl.Threads) != 2 || tl.TM == nil || tl.TM.Hard < tl.TM.Soft || len(tl.Root) == 0 || (tl.V >= 2 && len(tl.Act) != 2) {
 			t.Fatalf("telemetry: %+v", tl)
 		}
 	}

@@ -36,6 +36,24 @@ type Telemetry struct {
 	Best      string          `json:"best"` // UCI; "" when none
 	Root      []RootEffort    `json:"root"` // up to 12, by effort
 	TM        *TimeManagement `json:"tm"`   // nil when the clock is not managing the search
+	// Act: what each thread is doing (version 2 on), thread by thread.
+	Act []ThreadActivity `json:"act"`
+}
+
+// ThreadActivity is what a thread was doing as the line was written: the
+// moves from the root to the node it was at (UCI, its first few; "0000" a
+// null move), its ply, the depth of its iteration, its selective depth,
+// the root move's number, whether it was in quiescence, and its nodes. The
+// engine reads it from the thread as it goes, so a line may mix two
+// moments: its moves are checked where they are read.
+type ThreadActivity struct {
+	Path     []string `json:"p"`
+	Ply      int      `json:"ply"`
+	Depth    int      `json:"d"`
+	SelDepth int      `json:"sd"`
+	MoveNo   int      `json:"mn"`
+	QSearch  bool     `json:"qs"`
+	Nodes    int64    `json:"n"`
 }
 
 // RootEffort is a root move, the share of the main thread's nodes spent

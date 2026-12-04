@@ -3,6 +3,7 @@ package game
 import (
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,5 +112,33 @@ func TestGameTelemetry(t *testing.T) {
 	}
 	if len(r.strs) != 0 {
 		t.Errorf("telemetry reached the engine's messages: %+v", r.strs)
+	}
+}
+
+// Each thread's line reads in SAN as far as it is a line in the position.
+func TestTelemetryThreads(t *testing.T) {
+	pos, _ := chess.ParseFEN(chess.StartFEN)
+	in := uci.Telemetry{V: 2, Act: []uci.ThreadActivity{
+		{Path: []string{"e2e4", "e7e5", "g1f3"}, Ply: 14, Depth: 20, SelDepth: 28, MoveNo: 1, Nodes: 5000},
+		{Path: []string{"d2d4", "e7e5", "e2e4", "d7d5"}, Ply: 9, Depth: 19, MoveNo: 3, QSearch: true}, // e2e4 after d4 e5 is fine; d7d5 then
+		{Path: []string{"g1f3", "0000", "b1c3"}, Ply: 3, Depth: 19},
+		{Path: []string{"e2e4", "e2e4"}, Ply: 2, Depth: 18}, // read as the thread moved on
+	}}
+	out := NewEngineTelemetry(chess.White, 0, false, in, pos)
+	if len(out.Act) != 4 {
+		t.Fatalf("act: %+v", out.Act)
+	}
+	a := out.Act
+	if got := strings.Join(a[0].Path, " "); got != "e4 e5 Nf3" || a[0].Ply != 14 || a[0].Depth != 20 || a[0].SelDepth != 28 || a[0].Nodes != 5000 {
+		t.Fatalf("thread 1: %+v", a[0])
+	}
+	if got := strings.Join(a[1].Path, " "); got != "d4 e5 e4 d5" || !a[1].QSearch || a[1].MoveNo != 3 {
+		t.Fatalf("thread 2: %+v", a[1])
+	}
+	if got := strings.Join(a[2].Path, " "); got != "Nf3" || !a[2].Null {
+		t.Fatalf("thread 3: %+v", a[2])
+	}
+	if got := strings.Join(a[3].Path, " "); got != "e4" || a[3].Null {
+		t.Fatalf("thread 4: %+v", a[3])
 	}
 }

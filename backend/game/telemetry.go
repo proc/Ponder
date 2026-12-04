@@ -25,6 +25,41 @@ type EngineTelemetry struct {
 	Best      string              `json:"best,omitempty"`
 	Root      []RootMove          `json:"root"`
 	TM        *uci.TimeManagement `json:"tm"`
+	// Act: what each thread is doing, when the engine says.
+	Act []ThreadAct `json:"act,omitempty"`
+}
+
+// ThreadAct is what a thread is doing: the line it is down from the root,
+// in SAN (as far as it reads as a line in the position; Null when it goes
+// on with a null move), its ply, the depth of its iteration, its selective
+// depth, the root move's number, whether it is in quiescence, its nodes.
+type ThreadAct struct {
+	Path     []string `json:"path"`
+	Null     bool     `json:"null,omitempty"`
+	Ply      int      `json:"ply"`
+	Depth    int      `json:"depth"`
+	SelDepth int      `json:"seldepth"`
+	MoveNo   int      `json:"moveNo"`
+	QSearch  bool     `json:"qs,omitempty"`
+	Nodes    int64    `json:"nodes"`
+}
+
+// threadLine reads a thread's moves from pos, up to the first that is not a
+// move there (a line read while the thread moved on) or a null move.
+func threadLine(pos chess.Position, moves []string) (line []string, null bool) {
+	line = make([]string, 0, len(moves))
+	for _, m := range moves {
+		if m == "0000" {
+			return line, true
+		}
+		mv, err := pos.ParseUCIMove(m)
+		if err != nil {
+			break
+		}
+		line = append(line, pos.SAN(mv))
+		pos = pos.Make(mv)
+	}
+	return line, false
 }
 
 // RootMove is a root move of the search and the share of the effort spent on it.
@@ -70,6 +105,13 @@ func NewEngineTelemetry(side chess.Color, ply int, pondering bool, t uci.Telemet
 			}
 		}
 		out.Root = append(out.Root, rm)
+	}
+	for _, a := range t.Act {
+		line, null := threadLine(pos, a.Path)
+		out.Act = append(out.Act, ThreadAct{
+			Path: line, Null: null, Ply: a.Ply, Depth: a.Depth, SelDepth: a.SelDepth,
+			MoveNo: a.MoveNo, QSearch: a.QSearch, Nodes: a.Nodes,
+		})
 	}
 	return out
 }
