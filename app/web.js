@@ -26,6 +26,9 @@ const os = require('os');
 const path = require('path');
 
 const RENDERER = path.join(__dirname, 'renderer');
+// Ponder's logo, for the browser tab (and a phone's home screen).
+const ICON = path.join(__dirname, 'icon.png');
+const ICON_LINKS = '<link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/favicon.png">';
 const COOKIE = 'ponder_session';
 const SESSION_DAYS = 30;
 const DEFAULT_PORT = 8372;
@@ -170,7 +173,7 @@ function loginPage({ who, allowed, owner, password, error }) {
          <p>This Ponder does not let that Tailscale account in.</p>
          <p class="muted">${owner ? `Ask ${esc(owner)} to add the login` : 'The login can be added'} under Settings → Web, in Ponder on the computer.</p>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in to Ponder</title>
+<title>Sign in to Ponder</title>${ICON_LINKS}
 <style>
   body { font: 16px/1.5 -apple-system, system-ui, sans-serif; background: #f5f5f7; color: #1d1d1f; margin: 0; min-height: 100vh; display: grid; place-items: center; }
   main { background: #fff; border-radius: 14px; box-shadow: 0 6px 30px rgb(0 0 0 / .1); padding: 2.2rem 2.6rem; max-width: 24rem; text-align: center; }
@@ -358,6 +361,7 @@ function create({ handlers, userData, storage }) {
     // web-storage.js (made here, below) comes first: the bridge needs it.
     html = html
       .replace('<script src="load-guard.js"></script>', '<script src="load-guard.js"></script>\n  <script src="web-storage.js"></script>\n  <script src="web-bridge.js"></script>')
+      .replace('<title>Ponder</title>', `<title>Ponder</title>\n  ${ICON_LINKS}`)
       .replace('<body class="', '<body class="in-browser ');
     send(res, 200, TYPES['.html'], html, { 'X-Frame-Options': 'DENY' });
   }
@@ -452,6 +456,8 @@ function create({ handlers, userData, storage }) {
     if (post && !sameOrigin(req)) return send(res, 403, 'text/plain', 'Refused');
     if (!post && req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
 
+    // The logo is shown on the sign-in page too, so it needs no sign-in.
+    if (!post && ['/favicon.png', '/favicon.ico', '/apple-touch-icon.png'].includes(url.pathname)) return serveFile(res, ICON);
     if (url.pathname === '/login') {
       if (!post) return user ? redirect(res, '/') : page(ok || settings.password ? 200 : 403);
       if (!ok) return redirect(res, '/login');
