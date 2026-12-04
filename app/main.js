@@ -15,6 +15,30 @@ const binDir = app.isPackaged
 
 let win = null;
 
+// Why the app stopped, when it stops: every way out leaves a line in
+// ponder.log in the app's data folder (an error in this process, a signal
+// from outside, the window closing, the page or the backend dying), so an
+// exit "for no reason" has one that can be read afterwards.
+const logFile = () => path.join(app.getPath('userData'), 'ponder.log');
+function logLine(text) {
+  try {
+    const file = logFile();
+    try { if (fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.old'); } catch { /* not there yet */ }
+    fs.appendFileSync(file, `${new Date().toISOString()} [${process.pid}] ${text}\n`);
+  } catch { /* nowhere to write */ }
+}
+// An error nothing caught must not take a game down with it: it is written
+// down and the app goes on.
+process.on('uncaughtException', (err) => { logLine(`error: ${err?.stack ?? err}`); console.error(err); });
+process.on('unhandledRejection', (err) => { logLine(`unhandled rejection: ${err?.stack ?? err}`); });
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(sig, () => { logLine(`told to stop from outside (${sig})`); app.quit(); });
+}
+app.on('before-quit', () => logLine('quitting'));
+app.on('render-process-gone', (_e, wc, d) => logLine(`a page's process is gone: ${d.reason} (exit code ${d.exitCode})`));
+app.on('child-process-gone', (_e, d) => logLine(`a helper process is gone: ${d.type} ${d.reason} (exit code ${d.exitCode})`));
+app.on('ready', () => logLine(`started, version ${app.getVersion()}`));
+
 // Every handler the window can call is kept by name as well, so a browser
 // signed in over Tailscale (web.js) can call the same ones.
 const handlers = new Map();
@@ -89,7 +113,8 @@ const backend = {
         else reject(new Error(msg.error || 'backend error'));
       }
     });
-    this.proc.on('exit', () => {
+    this.proc.on('exit', (code, signal) => {
+      logLine(`the backend stopped (${signal ? `signal ${signal}` : `exit code ${code}`})`);
       this.proc = null;
       for (const { reject } of this.pending.values()) reject(new Error('The backend stopped unexpectedly'));
       this.pending.clear();
@@ -1471,6 +1496,7 @@ function createWindow() {
       win.setFullScreen(!win.isFullScreen());
     }
   });
+  win.on('closed', () => logLine('the window was closed'));
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());

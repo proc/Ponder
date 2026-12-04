@@ -610,7 +610,11 @@ function create({ handlers, userData, storage }) {
     if (!streams.size) return;
     let line;
     try { line = `data: ${JSON.stringify({ channel, args })}\n\n`; } catch { return; }
-    for (const s of streams) s.write(line);
+    for (const s of streams) {
+      // A browser that has stopped reading (asleep, off the network) is let
+      // go rather than kept for in memory; it comes back by itself.
+      if (s.writableLength > 8 * 1024 * 1024) { streams.delete(s); s.destroy(); } else s.write(line);
+    }
   }
 
   // Files sent from browsers are for the session they were sent in.
