@@ -2840,6 +2840,7 @@ api.onEvent((event, data) => {
   } else if (event === 'ponderHit') {
     // With the opponent's move, before the engine has said anything more.
     window.engineViz?.ponderHit(data);
+    if (!state) return; // no game on the board yet
     noteEngineSearch({ ...data, ponderHit: true });
     popPonderHit(data);
     renderEngineInfo(); // the count of hits under the header
@@ -2848,6 +2849,9 @@ api.onEvent((event, data) => {
     // otherwise only the moves (for the arrows) are new.
     const prev = engineInfo[data.side];
     window.engineViz?.feed(data);
+    // An engine can be searching before the app has its game (your engine's
+    // Lichess game, as you sign in): its window waits for the game.
+    if (!state) return;
     noteEngineSearch(data);
     if (data.ponderHit) popPonderHit(data);
     if (data.stats) {
@@ -2938,7 +2942,7 @@ api.onEvent((event, data) => {
     if (i >= 0) list.splice(i, 1);
     list.push(data);
     if (list.length > MAX_STRINGS) list.shift();
-    renderEngineInfo();
+    if (state) renderEngineInfo(); // shown once the game is on the board
   }
 });
 
