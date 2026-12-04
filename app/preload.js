@@ -75,6 +75,11 @@ contextBridge.exposeInMainWorld('board', {
     save: (patch) => ipcRenderer.invoke('database:save', patch),
     choose: () => ipcRenderer.invoke('database:choose'),
   },
+  // Ponder in a browser over Tailscale: on or off, the port, who may sign in.
+  web: {
+    settings: () => ipcRenderer.invoke('web:settings'),
+    save: (patch) => ipcRenderer.invoke('web:save', patch),
+  },
   lichess: {
     explorer: (db, fen, opts) => ipcRenderer.invoke('lichess:explorer', db, fen, opts),
     gamePgn: (db, id) => ipcRenderer.invoke('lichess:gamePgn', db, id),

@@ -4457,6 +4457,7 @@ function showSettingsPane(name) {
     tab.setAttribute('aria-selected', tab.dataset.pane === name);
   }
   for (const pane of document.querySelectorAll('.settings-pane')) pane.hidden = pane.dataset.pane !== name;
+  document.querySelector('.settings-tabs .tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 for (const tab of document.querySelectorAll('.settings-tabs .tab')) tab.onclick = () => showSettingsPane(tab.dataset.pane);
 

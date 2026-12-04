@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const ai = require('./ai');
+const webAccess = require('./web');
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 const binDir = app.isPackaged
@@ -13,6 +14,19 @@ const binDir = app.isPackaged
   : path.join(__dirname, '..', 'bin');
 
 let win = null;
+
+// Every handler the window can call is kept by name as well, so a browser
+// signed in over Tailscale (web.js) can call the same ones.
+const handlers = new Map();
+const ipcHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, fn) => { handlers.set(channel, fn); ipcHandle(channel, fn); };
+let web = null; // the web server, once the app is ready
+
+// An event for the page: to the window, and to the browsers signed in.
+function sendToPages(channel, ...args) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+  web?.broadcast(channel, args);
+}
 
 // The app was called Board before. Its settings (engines, Lichess, the game
 // database, and what the window remembers) are brought along the first
@@ -67,7 +81,7 @@ const backend = {
       let msg;
       try { msg = JSON.parse(line); } catch { return; }
       if (msg.event) {
-        if (win && !win.isDestroyed()) win.webContents.send('backend-event', msg.event, msg.data);
+        sendToPages('backend-event', msg.event, msg.data);
       } else if (this.pending.has(msg.id)) {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
@@ -1028,8 +1042,8 @@ ipcMain.handle('ai:chat', async (_e, id, messages, channel = 'chat', options = {
     const thinking = channel === 'chat' ? aiSlot(s, aiProvider(s)).thinking ?? 'default' : 'default';
     return await ai.chat(await aiRequestWithKey(s), list, {
       signal: run.signal, maxTokens, thinking,
-      onDelta: (delta) => { if (win && !win.isDestroyed()) win.webContents.send('backend-event', 'aiChat', { id, delta }); },
-      onThinking: (thinking) => { if (win && !win.isDestroyed()) win.webContents.send('backend-event', 'aiChat', { id, thinking }); },
+      onDelta: (delta) => sendToPages('backend-event', 'aiChat', { id, delta }),
+      onThinking: (thinking) => sendToPages('backend-event', 'aiChat', { id, thinking }),
     });
   } finally {
     if (aiChatRuns.get(channel) === run) aiChatRuns.delete(channel);
@@ -1401,6 +1415,11 @@ ipcMain.handle('lichess:configure', () => {
   return backend.request('lichessConfigure', { engine: lichessEngine(settings), policy: settings.policy, greeting: lichessGreeting(settings), ponder: settings.ponder !== false, draw: settings.draw, challengeTimeout: challengeTimeout(settings) });
 });
 
+// Ponder in a browser over Tailscale (web.js): on or off, the port, and who
+// may sign in. Only the window may change these, never a browser.
+ipcMain.handle('web:settings', () => web.status());
+ipcMain.handle('web:save', (_e, patch) => web.save(patch));
+
 // ---------------------------------------------------------------------------
 function createWindow() {
   // The layout is built for a full screen: the window opens maximised, and
@@ -1600,6 +1619,8 @@ app.whenReady().then(() => {
   });
   backend.start();
   applyDatabase(loadDatabase()).catch(() => {});
+  web = webAccess.create({ handlers, userData: app.getPath('userData') });
+  web.start();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1607,4 +1628,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => backend.stop());
+app.on('will-quit', () => { web?.stop(); backend.stop(); });

@@ -57,6 +57,11 @@ Packaging for other systems, signing and the code layout are in
 - A database of the games you play and watch.
 - PGN files to NNUE training data (Stockfish binpack).
 
+**In a browser** – [Ponder in a browser, over Tailscale](docs/web.md)
+- Open Ponder from your other devices over your Tailscale network. Tailscale
+  says who you are, so there is no password; or set one, to sign in from
+  your local network too. Off until you turn it on.
+
 **Looks** – [Appearance](docs/appearance.md)
 - Themes, a glass look, and a 3D board.
 

@@ -1129,6 +1129,7 @@
         <button type="button" role="tab" class="tab" data-pane="ai">AI</button>
         <button type="button" role="tab" class="tab" data-pane="database">Database</button>
         <button type="button" role="tab" class="tab" data-pane="lichess">Lichess</button>
+        <button type="button" role="tab" class="tab" data-pane="web">Web</button>
       </div>
 
       <div class="settings-pane" data-pane="general">
@@ -1364,6 +1365,42 @@
         <p class="hint">Each game is added to the end of the file when it finishes, with its players, time control, opening and result; aborted games are not saved. An existing file is kept and added to. Open it in the Games list to browse, filter and replay them.</p>
         <div><button type="button" id="db-open">Show in Games list</button></div>
         <p class="error" id="db-error" hidden></p>
+      </div>
+
+      <div class="settings-pane" data-pane="web" hidden>
+        <!-- In the window: turning it on, and who may sign in. -->
+        <div id="web-host">
+          <div class="set-card">
+            <label class="set-row" for="web-on"><span class="set-label">Open Ponder in a browser, over Tailscale<span class="set-sub" id="web-status"></span></span><input type="checkbox" class="lx-switch" id="web-on" role="switch"></label>
+            <div class="set-row db-file"><span class="set-label">Address</span>
+              <span class="db-path"><input type="text" id="web-url" readonly spellcheck="false"> <button type="button" class="small" id="web-copy">Copy</button></span>
+            </div>
+            <div class="set-row"><span class="set-label">Port</span><input type="number" id="web-port" min="1024" max="65535" step="1"></div>
+          </div>
+          <fieldset class="web-who">
+            <legend>Who may sign in</legend>
+            <p class="hint" id="web-owner">You, with the Tailscale account this computer is signed in to.</p>
+            <label class="web-allow-label" for="web-allow">Others on your tailnet, by their Tailscale login (one on each line)</label>
+            <textarea id="web-allow" rows="3" spellcheck="false" placeholder="name@example.com"></textarea>
+          </fieldset>
+          <div class="set-card web-pass">
+            <div class="set-row"><span class="set-label">Sign in with a password<span class="set-sub" id="web-pass-status"></span></span>
+              <span class="web-pass-set"><input type="password" id="web-pass" autocomplete="new-password" spellcheck="false" placeholder="New password"> <button type="button" class="small" id="web-pass-save">Set</button> <button type="button" class="small" id="web-pass-remove" hidden>Remove</button></span>
+            </div>
+            <div class="set-row db-file" id="web-lan-row" hidden><span class="set-label">On your network</span>
+              <span class="db-path"><input type="text" id="web-lan-url" readonly spellcheck="false"> <button type="button" class="small" id="web-lan-copy">Copy</button></span>
+            </div>
+          </div>
+          <p class="hint">Ponder is then reached from your other devices on the tailnet, at the address above, and from nowhere else. Tailscale tells Ponder who is asking, and the sign-in page lets in only the people listed here, with no password. With a password set, Ponder is also reached from your local network (Wi-Fi), and anyone who knows the password gets in, from there or the tailnet; it is sent as typed, not encrypted, outside Tailscale, so use it on networks you trust. Someone signed in can do what you can in this window – play, analyse, run engines and tournaments, use your Lichess account – so add only people you would hand this computer to.</p>
+          <p class="error" id="web-error" hidden></p>
+        </div>
+        <!-- In a browser: who is signed in. -->
+        <div id="web-guest" hidden>
+          <div class="set-card">
+            <div class="set-row"><span class="set-label"><span id="web-me-name">Signed in</span><span class="set-sub" id="web-me-login"></span></span><button type="button" id="web-signout">Sign out</button></div>
+          </div>
+          <p class="hint">This is Ponder running on another computer, shown in your browser over Tailscale. Who may sign in is set in Ponder on that computer.</p>
+        </div>
       </div>
 
       <div class="settings-pane" data-pane="lichess" hidden>
@@ -1661,6 +1698,7 @@
   <script src="option-help.js"></script>
   <script src="games-search-data.js"></script>
   <script src="renderer.js"></script>
+  <script src="web-access.js"></script>
   <script src="voice-parse.js"></script>
   <script src="voice.js"></script>
   <script src="openings-info.js"></script>

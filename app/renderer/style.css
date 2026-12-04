@@ -3646,13 +3646,18 @@ body {
   background: color-mix(in srgb, var(--panel) clamp(calc(30% * var(--glass-k, 1)), calc(var(--glass-solid) + 22% * var(--glass-k, 1)), 100%), transparent);
   -webkit-backdrop-filter: blur(calc(40px * var(--glass-blur, 1))) saturate(180%); backdrop-filter: blur(calc(40px * var(--glass-blur, 1))) saturate(180%);
   box-shadow: inset 0 0 0 0.5px var(--glass-edge), 0 24px 70px rgb(0 0 0 / .3);
-  width: min(44rem, calc(100vw - 2.5rem));
+  width: min(48rem, calc(100vw - 2.5rem));
 }
 #dlg-settings::backdrop { background: rgb(0 0 0 / .12); backdrop-filter: blur(2px); }
 #dlg-settings .settings-tabs {
   background: var(--glass-fill); box-shadow: inset 0 0 0 0.5px var(--glass-edge);
   -webkit-backdrop-filter: blur(calc(20px * var(--glass-blur, 1))); backdrop-filter: blur(calc(20px * var(--glass-blur, 1)));
 }
+/* Eight tabs: a little closer together, and in a window too narrow for
+   them all the row scrolls sideways, so none is out of reach. */
+#dlg-settings .settings-tabs { overflow-x: auto; scrollbar-width: none; }
+#dlg-settings .settings-tabs::-webkit-scrollbar { display: none; }
+#dlg-settings .settings-tabs .tab { padding-inline: 0.62rem; }
 #dlg-settings .settings-pane { gap: 0; overflow-y: auto; padding: 0.1rem 0.15rem 0.4rem; margin: 0 -0.15rem; }
 #dlg-settings .settings-pane > .hint { margin: 0 0.75rem 0.7rem; font-size: 0.8rem; }
 #dlg-settings .settings-pane > p.hint:not(:first-child) { margin-top: 0.5rem; }
@@ -4077,3 +4082,11 @@ body.ai-off #btn-ai, body.ai-off #ai-handle, body.ai-off #ai-panel, body.ai-off 
 .ec-settings #ec-preset-text { flex: 1; min-width: 0; resize: vertical; font: inherit; font-size: 0.82rem; }
 .ec-settings .ec-preset-foot { gap: 0.5rem; flex-wrap: wrap; }
 .ec-settings .ec-preset-foot button[hidden] { display: none; }
+
+/* Settings → Web: Ponder in a browser over Tailscale. */
+#web-port { width: 6.5rem; }
+.web-who textarea { width: 100%; box-sizing: border-box; margin-top: 0.3rem; font: 0.85rem ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.web-allow-label { display: block; font-size: 0.85rem; color: var(--text); }
+#web-host.off :is(.db-file, .web-who, .web-pass) { opacity: 0.5; }
+.web-pass-set { flex: 0 1 60%; display: flex; gap: 0.4rem; justify-content: flex-end; }
+.web-pass-set input { flex: 1; min-width: 0; font-size: 0.85rem; }
