@@ -11,7 +11,7 @@ npm test         # the Go tests: move generation (perft), clocks, full games
 ```
 
 The voice-command parser has tests of its own, which read legal moves from
-the built backend: `npm run build:backend`, then `node --test test/`.
+the built backend: `npm run build:backend`, then `node --test 'test/**/*.test.js'`.
 
 ## Packaging
 
@@ -43,7 +43,7 @@ GitHub Actions runs two workflows from `.github/workflows/`:
 
 - **CI** (`ci.yml`), on every push and pull request: `go vet` (also for
   Windows and macOS), `go test ./...`, `npm ci`, `npm run build:backend`
-  and `node --test test/`. It uses the Go version in `backend/go.mod` and
+  and `node --test 'test/**/*.test.js'`. It uses the Go version in `backend/go.mod` and
   Node 24 (the Electron packages need 22.12+).
 - **Package** (`package.yml`), on a `v*` tag or when run by hand from the
   Actions tab: `npm run package -- --zip` for macOS (arm64 and x64),

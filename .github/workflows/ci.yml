@@ -56,4 +56,4 @@ jobs:
         run: npm run build:backend
 
       - name: JavaScript tests
-        run: node --test test/
+        run: node --test 'test/**/*.test.js'

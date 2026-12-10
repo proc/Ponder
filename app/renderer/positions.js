@@ -470,7 +470,7 @@ function tpScore(r, p) {
   const cp = sign * r.cp;
   return `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`;
 }
-const fmtCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)));
+const posFmtCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)));
 
 function testRunStats(run) {
   const results = tpResults(run.suite);
@@ -514,7 +514,7 @@ function openTestResults() {
     tile('Missed', String(st.missed.length), st.errors.length ? `${st.errors.length} with an error` : done ? `${((st.missed.length / done) * 100).toFixed(1)}%` : '', st.missed.length ? 'no' : ''),
     tile('Time to solve', st.solved.length ? fmtMs(Math.round(st.avgSolve)) : '–', st.solved.length ? `median ${fmtMs(st.medianSolve)} · slowest ${fmtMs(st.slowest)}` : ''),
     tile('Depth', st.avgDepth ? st.avgDepth.toFixed(1) : '–', st.missed.length && st.avgDepthMissed ? `${st.avgDepthMissed.toFixed(1)} on the missed` : 'average reached'),
-    tile('Speed', st.nps ? `${fmtCount(st.nps)}/s` : '–', st.nodes ? `${fmtCount(st.nodes)} nodes` : ''),
+    tile('Speed', st.nps ? `${posFmtCount(st.nps)}/s` : '–', st.nodes ? `${posFmtCount(st.nodes)} nodes` : ''),
     tile('Run time', took, `${done} position${done === 1 ? '' : 's'}`),
   );
   const failed = [...st.missed, ...st.errors];
@@ -537,7 +537,7 @@ function openTestResults() {
     else {
       lines.push(el('div', { className: 'tr-played' }, [
         'Played ', el('b', { textContent: r.move || '?' }),
-        el('span', { className: 'tr-fig', textContent: `${r.depth ? ` · depth ${r.depth}` : ''} · ${tpScore(r, p)}${r.nodes ? ` · ${fmtCount(r.nodes)} nodes` : ''}` }),
+        el('span', { className: 'tr-fig', textContent: `${r.depth ? ` · depth ${r.depth}` : ''} · ${tpScore(r, p)}${r.nodes ? ` · ${posFmtCount(r.nodes)} nodes` : ''}` }),
       ]));
       if (r.pv?.length > 1) lines.push(el('div', { className: 'tr-pv', textContent: r.pv.join(' ') }));
     }
