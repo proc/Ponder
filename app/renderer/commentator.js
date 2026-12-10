@@ -1,6 +1,6 @@
 'use strict';
 // The commentator: a little pixel-art chess piece (Esper, a pawn in a
-// headset, unless another is chosen in Settings → AI) floats over the window
+// headset, unless another is chosen in Settings → Commentary) floats over the window
 // and says the live commentary in a comic-book speech bubble. Its mouth
 // moves while a comment is being written or read aloud; it blinks and bobs
 // while waiting, hops when there is something new to say and beams at the
@@ -358,7 +358,6 @@ function pipPick() {
 }
 
 function renderCommentator() {
-  $('#cm-pip').checked = pip.on;
   $('#cmt-on').checked = pip.on;
   const card = $('#commentary');
   // Only while live commentary is on: turned off, the commentator goes, and
@@ -418,7 +417,7 @@ function renderCommentator() {
 }
 window.renderCommentator = renderCommentator;
 
-// Settings → AI: the cast, one card each, the chosen one marked.
+// Settings → Commentary: the cast, one card each, the chosen one marked.
 function renderCast() {
   const box = $('#cmt-cast');
   box.replaceChildren(...Object.entries(PIP_CAST).map(([id, ch]) => {
@@ -501,7 +500,6 @@ pipHide.onclick = () => { pip.open = false; clearTimeout(pip.away); pip.away = n
 pipSay.onclick = () => setSpeak(!cm.speak);
 pipAll.onclick = () => { showAiView('commentary'); setAiPanel(true, { focus: false }); };
 pipRetry.onclick = () => retryCommentary(cm.feed.at(-1));
-$('#cm-pip').onchange = (e) => setCommentator(e.target.checked);
 $('#cmt-on').onchange = (e) => setCommentator(e.target.checked);
 window.addEventListener('resize', () => { if (!pipBox.hidden) pipPlace(); });
 

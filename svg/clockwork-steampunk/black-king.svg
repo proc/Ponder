@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 56">
+  <defs>
+    <linearGradient id="body" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#28262e"/><stop offset="30%" stop-color="#54505e"/><stop offset="70%" stop-color="#322f38"/><stop offset="100%" stop-color="#19171e"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2b079"/><stop offset="48%" stop-color="#c46e38"/><stop offset="100%" stop-color="#753814"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#body); stroke: #0e0c12; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .metal { fill: url(#metal); stroke: #3d1b08; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+      .glow { fill: #ffae42; stroke: #4d2204; stroke-width: 1.0; }
+      .line { fill: none; stroke: #d89b64; stroke-width: 1.15; stroke-linecap: round; opacity: 0.85; }
+      .cleft { fill: none; stroke: #ffd296; stroke-width: 2.1; stroke-linecap: round; }
+      .sh { fill: #0a080d; opacity: 0.30; }
+    </style>
+  </defs>
+  
+    <ellipse class="sh" cx="22" cy="53.8" rx="17.5" ry="2.0"/>
+    <path class="metal" d="M20.2 2.2h3.6v4.2h4.2v3.6h-4.2v4.4h-3.6V10h-4.2V6.4h4.2V2.2Z"/>
+    <circle class="glow" cx="22" cy="8.2" r="1.5"/>
+    <path class="metal" d="M22 14.8c-6.8 0-12.8 4.2-12.8 10.6 0 4.2 2.2 7.8 4.4 10.4h16.8c2.2-2.6 4.4-6.2 4.4-10.4 0-6.4-6-10.6-12.8-10.6Z"/>
+    <path class="body" d="M12.2 35.8h19.6c-.4 4.2-2.2 7.8-4.6 10.8H16.8c-2.4-3-4.2-6.6-4.6-10.8Z"/>
+    <circle class="metal" cx="22" cy="25.5" r="4.6"/>
+    <circle class="glow" cx="22" cy="25.5" r="2.2"/>
+    <rect class="metal" x="7" y="46.6" width="30" height="6.2" rx="2.4"/>
+    <path class="line" d="M10 49.7h24"/>
+</svg>

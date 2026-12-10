@@ -4,7 +4,8 @@
 // model is sent the game as PGN (players, ratings, every move) and the position, and asked to
 // comment as a chess commentator would; when the game ends it is asked for
 // a summary. The comments show in a card beside the board and, in full, in
-// the AI panel's Commentary view. The model is the one set in Settings → AI.
+// the AI panel's Commentary view; its settings are in Settings → Commentary.
+// The model is the one set in Settings → AI.
 
 const cm = {
   on: false,
@@ -78,14 +79,14 @@ function annotateFromComment(entry) {
 
 // --- Reading aloud ----------------------------------------------------------
 // The computer's own speech (its installed voices): nothing is sent anywhere.
-// Or a speech service set in Settings → AI (OpenAI, Google AI, or a server
+// Or a speech service set in Settings → Commentary (OpenAI, Google AI, or a server
 // of your own that copies OpenAI's API), chosen as the voice named after
 // it; each comment's words go to it and the sound it answers with is
 // played.
 const cmCanSpeak = typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
 const cmVoices = () => (cmCanSpeak ? window.speechSynthesis.getVoices() : []);
 const CM_SERVER = 'server:'; // the voice that is the speech server
-// The speech server is off until turned on in Settings → AI: off, it is not
+// The speech server is off until turned on in Settings → Commentary: off, it is not
 // offered as a voice, and a voice chosen before says it with the computer's.
 let ttsOn = false;
 const cmUsesServer = () => ttsOn && cm.voice === CM_SERVER;
@@ -230,21 +231,21 @@ function fillCommentaryVoices() {
   const sorted = [...voices].sort((a, b) => (b.lang.toLowerCase().startsWith(lang) - a.lang.toLowerCase().startsWith(lang)) || a.name.localeCompare(b.name));
   const opts = [];
   if (cmCanSpeak) opts.push(el('option', { value: '', textContent: 'The computer’s voice' }));
-  if (ttsOn) opts.push(el('option', { value: CM_SERVER, textContent: ttsVoiceName(), title: 'The speech service set in Settings → AI: each comment is sent to it' }));
+  if (ttsOn) opts.push(el('option', { value: CM_SERVER, textContent: ttsVoiceName(), title: 'The speech service set in Settings → Commentary: each comment is sent to it' }));
   opts.push(...sorted.map((v) => el('option', { value: v.name, textContent: `${v.name} (${v.lang})` })));
   sel.replaceChildren(...opts);
   sel.value = (cm.voice === CM_SERVER && ttsOn) || sorted.some((v) => v.name === cm.voice) ? cm.voice : (cmCanSpeak || !ttsOn ? '' : CM_SERVER);
 }
 
-// Settings → AI: the speech service.
+// Settings → Commentary: the speech service.
 const ttsSay = (text, bad = false) => { $('#tts-note').innerHTML = text; $('#tts-note').classList.toggle('error', bad); };
-const TTS_NOTE = 'To use it, choose the speech service as the voice in the AI panel’s Commentary view, with <b>Read aloud</b> on. Each comment’s words are then sent to the service and the sound it answers with is played.';
+const TTS_NOTE = 'To use it, choose the speech service as the voice under <b>Read aloud</b>, and turn reading aloud on. Each comment’s words are then sent to the service and the sound it answers with is played.';
 // The chosen service, and the lists of its models and voices as last asked
 // for ([] until asked: the service's known ones are shown).
 const tts = { provider: 'openai', providers: [], models: [], voices: [] };
 const ttsInfo = (id = tts.provider) => tts.providers.find((p) => p.id === id) ?? { id, name: 'Speech server', models: [], voices: [] };
 // The name of the voice in the voice lists: the service's.
-const ttsVoiceName = () => (tts.provider === 'custom' ? 'Speech server (Settings → AI)' : `${ttsInfo().name.replace(/ \(.*\)$/, '')} voice (Settings → AI)`);
+const ttsVoiceName = () => (tts.provider === 'custom' ? 'Speech server (Settings → Commentary)' : `${ttsInfo().name.replace(/ \(.*\)$/, '')} voice (Settings → Commentary)`);
 window.ttsVoiceName = ttsVoiceName;
 function applyTtsOn(on) {
   const was = ttsOn;
@@ -664,6 +665,12 @@ function renderCommentary() {
   spk.classList.toggle('speaking', Boolean(cm.speaking));
   spk.disabled = !cmCanRead();
   spk.title = !cmCanRead() ? 'This computer has no speech to read with' : cm.speak ? 'Reading the commentary aloud: click to stop' : 'Read the commentary aloud';
+  const bspk = $('#cm-bar-speak');
+  bspk.setAttribute('aria-pressed', String(cm.speak));
+  bspk.classList.toggle('on', cm.speak);
+  bspk.classList.toggle('speaking', Boolean(cm.speaking));
+  bspk.disabled = !cmCanRead();
+  bspk.title = spk.title;
   $('#cm-speak').checked = cm.speak;
   $('#cm-speak').disabled = !cmCanRead();
   for (const id of ['#cm-voice', '#cm-rate', '#cm-test']) $(id).disabled = !cmCanRead();
@@ -672,6 +679,19 @@ function renderCommentary() {
   $('#cm-on').checked = cm.on;
   $('#cm-every').value = String(cm.every);
   $('#ai-views').classList.toggle('cm-live', cm.on && cmLive());
+  // The view's bar: what commentary is doing, and the switch.
+  const live = cm.on && cmLive();
+  const stateName = !cm.on ? 'Off' : cm.busy ? 'Writing' : live ? 'Live' : 'Waiting';
+  const every = cm.every === 1 ? 'every move' : `every ${cm.every} moves`;
+  const stateSub = !cm.on ? 'Not commenting' : live ? `A comment ${every}` : 'Starts with the next game played';
+  const bar = $('#cm-bar');
+  bar.dataset.state = stateName.toLowerCase();
+  $('#cm-state-name').textContent = stateName;
+  $('#cm-state-sub').textContent = stateSub;
+  const tog = $('#cm-toggle');
+  tog.textContent = cm.on ? 'Turn off' : 'Turn on';
+  tog.classList.toggle('primary', !cm.on);
+  tog.title = cm.on ? 'Turn live commentary off' : 'Turn live commentary on';
   const feed = $('#cm-feed');
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
   // Each comment keeps its row: it is made once and then only what has
@@ -679,17 +699,27 @@ function renderCommentary() {
   // nothing else in the list moves.
   const rows = cm.feed.map((c) => { updateCmRow(c); return cmRow(c).row; });
   if (!rows.length) {
-    const empty = cm.on
-      ? (cmLive() ? 'Listening to the game: the first comment comes after the next few moves.' : 'Commentary starts with the next game that is played: yours, an engine’s, a Lichess game or a tournament game on the board.')
-      : 'Turn live commentary on and the AI model comments on the game every few moves as it is played, and sums it up when it ends.';
-    const hint = feed.querySelector('.cm-empty') ?? el('p', { className: 'hint cm-empty' });
-    if (hint.textContent !== empty) hint.textContent = empty;
+    const [title, text] = cm.on
+      ? (live ? ['Listening to the game', `The first comment comes after ${cm.every === 1 ? 'the next move' : `the next ${cm.every} moves`}.`] : ['Waiting for a game', 'Commentary starts with the next game played on the board: yours, an engine’s, a Lichess game or a tournament game.'])
+      : ['No commentary yet', 'Turn it on and the AI model comments on the game every few moves as it is played, and sums it up when it ends.'];
+    const key = `${title}|${text}|${cm.on}`;
+    let hint = feed.querySelector('.cm-empty');
+    if (!hint || hint.dataset.key !== key) {
+      hint = el('div', { className: 'cm-empty' }, [
+        el('div', { className: 'cm-empty-ico', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.8h4.5"/></g></svg>' }),
+        el('h4', { textContent: title }),
+        el('p', { textContent: text }),
+        ...(cm.on ? [] : [el('button', { type: 'button', className: 'primary', textContent: 'Turn on commentary', onclick: () => setCommentary(true) })]),
+      ]);
+      hint.dataset.key = key;
+    }
     rows.push(hint);
   }
   const grew = rows.length !== feed.children.length;
   aicSync(feed, rows);
   if (atEnd && (grew || cm.busy)) feed.scrollTop = feed.scrollHeight;
-  $('#cm-note').textContent = cm.note || 'Each comment sends the model the game so far as PGN (the players, their ratings and every move) and the position now (Settings → AI sets the model).';
+  $('#cm-note').textContent = cm.note || '';
+  $('#cm-note').hidden = !cm.note;
   $('#cm-note').classList.toggle('error', Boolean(cm.note));
   window.renderCommentator?.(); // Pip, when on, says it instead of the card
 }
@@ -714,6 +744,9 @@ $('#cm-open').onclick = () => { showAiView('commentary'); setAiPanel(true, { foc
 $('#cm-off').onclick = () => setCommentary(false);
 $('#cm-speak').onchange = (e) => setSpeak(e.target.checked);
 $('#cm-speak-btn').onclick = () => setSpeak(!cm.speak);
+$('#cm-bar-speak').onclick = () => setSpeak(!cm.speak);
+$('#cm-toggle').onclick = () => setCommentary(!cm.on);
+$('#cm-bar-settings').onclick = () => openSettings('commentary');
 $('#cm-voice').onchange = (e) => { stopSpeaking(); cm.voice = e.target.value; saveCommentary(); renderCommentary(); };
 $('#cm-rate').onchange = (e) => { cm.rate = +e.target.value || 1; saveCommentary(); };
 $('#cm-test').onclick = () => speakCommentary('White plays Nf3, and Black answers with a solid move. The centre is still contested.', { force: true });

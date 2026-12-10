@@ -15,11 +15,10 @@
 //   pill    () => content of the tray button while it is hidden
 
 // Floating windows overlap: the one last clicked or tabbed into comes to the
-// front. Every kind takes part (these, the engine panels, the challenges
-// window). The order is set through --float-z, which only the floating
-// styles read, so a panel back in its column is not affected. They stay in
-// 42–49, above windows not touched yet and below pop-ups and dialogs.
-const FLOAT_WINDOWS = '.fw.floating, .engine.floating, .float-win';
+// front. Every kind takes part (these and the challenges window). The
+// order is set through --float-z, which only the floating styles read, so
+// a panel back in its column is not affected. They stay in 42–49, above windows not touched yet and below pop-ups and dialogs.
+const FLOAT_WINDOWS = '.fw.floating, .float-win';
 let floatOrder = [];
 function raiseFloat(win) {
   if (floatOrder.at(-1) === win) return;

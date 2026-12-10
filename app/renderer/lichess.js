@@ -1086,6 +1086,7 @@ function lxTokenNote() {
   $('#ls-token-note').textContent = text;
   $('#ls-token').placeholder = n ? 'lip_… (another account)' : 'lip_…';
   $('#ls-token-label').textContent = n ? 'Add a token' : 'API token';
+  $('#ls-token-add').disabled = !$('#ls-token').value.trim();
   $('#ls-account-row').hidden = !n;
   fillAccountSelect($('#ls-account'));
   renderAccountSwitch();
@@ -1350,6 +1351,38 @@ $('#ls-token-clear').onclick = async () => {
   lsError(null);
   lxTokenNote();
 };
+
+// Adds the pasted token at once, without leaving the page. Added while
+// connected, the bot plays as its account from now on.
+async function addLichessToken() {
+  const token = $('#ls-token').value.trim();
+  if (!token || !lx.settings) return;
+  const before = lx.settings;
+  const btn = $('#ls-token-add');
+  btn.disabled = true;
+  lsError(null);
+  try {
+    lx.settings = await api.lichess.save({ token, baseUrl: $('#ls-server').value });
+  } catch (err) {
+    lsError(err);
+    btn.disabled = false;
+    return;
+  }
+  $('#ls-token').value = '';
+  lxTokenNote();
+  if (lx.settings.activeToken !== before.activeToken && lxOnline()) {
+    const added = lx.settings.activeToken;
+    lx.settings = await api.lichess.save({ activeToken: before.activeToken });
+    await lxUseAccount(added);
+  }
+  renderLichess();
+}
+
+$('#ls-token-add').onclick = addLichessToken;
+$('#ls-token').addEventListener('input', () => { $('#ls-token-add').disabled = !$('#ls-token').value.trim(); });
+$('#ls-token').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addLichessToken(); }
+});
 
 $('#ls-token-link').onclick = (e) => {
   e.preventDefault();
@@ -1716,10 +1749,10 @@ let lxEngineKey = '';
 async function fillLichessEngine() {
   lx.settings ??= await api.lichess.settings().catch(() => null);
   const select = $('#lx-engine');
-  const key = JSON.stringify(engines.map((e) => [e.id, e.name]));
+  const key = JSON.stringify(engines.map((e) => [e.id, e.name, e.group, e.parent]));
   if (key !== lxEngineKey) {
     lxEngineKey = key;
-    select.replaceChildren(...engines.map((e) => el('option', { value: e.id, textContent: e.name })));
+    select.replaceChildren(...engineOptionNodes());
   }
   if (document.activeElement !== select) select.value = lxEngine()?.id ?? '';
   select.disabled = !engines.length || !lx.settings;

@@ -1,7 +1,9 @@
 // Game sounds, synthesised with the Web Audio API: no audio files needed.
-// Three voices follow the theme: "wood" (soft clicks and chimes, for the
-// minimalist theme), "synth" (short electronic blips, for cyberpunk) and
-// "arcade" (a 1990s 16-bit arcade fighting game: FM brass, punches, for dusk).
+// Four voices follow the theme: "wood" (soft clicks and chimes, for the
+// minimalist and wooden themes), "synth" (short electronic blips, for
+// cyberpunk), "arcade" (a 1990s 16-bit arcade fighting game: FM brass,
+// punches, for dusk), and "forest" (wooden marimba, leaf rustles, pan-flute,
+// and sparkling fairy wind-chimes, for mystical-forest).
 'use strict';
 
 const sounds = (() => {
@@ -12,8 +14,8 @@ const sounds = (() => {
   let volume = 0.7;
   let voice = 'wood';
   const log = []; // the last few sounds played, newest last (for tests and debugging)
-  // Output level per voice, so both sound about as loud at the same volume.
-  const level = { wood: 2.4, synth: 5, arcade: 1.8 };
+  // Output level per voice, so all sound about as loud at the same volume.
+  const level = { wood: 2.4, synth: 5, arcade: 1.8, forest: 2.6, sakura: 2.5, steampunk: 2.3 };
 
   // Master gain, then a compressor so that loud moments do not clip.
   function connectOutput(c) {
@@ -205,6 +207,59 @@ const sounds = (() => {
   });
   const fbass = (f, at, dur, gain = 0.15) => fm(f, at, dur, { index: 3.4, gain, bright: 0.12 });
   const bell = (f, at, dur, gain = 0.07) => fm(f, at, dur, { ratio: 3.5, index: 1.5, gain, bright: 0.04, hold: 0.22 });
+
+  // The mystical forest voice's instruments: warm hollow wooden marimba /
+  // kalimba plucks, delicate fairy wind-chimes, breezy leaf rustles, and
+  // breathy wooden pan-flute notes.
+  const marimba = (f, at, dur = 0.22, gain = 0.22) => {
+    tone(f, at, dur, { type: 'sine', gain });
+    tone(f * 3.98, at, dur * 0.28, { type: 'sine', gain: gain * 0.18 });
+  };
+  const chime = (f, at, dur = 0.55, gain = 0.06) => {
+    fm(f, at, dur, { ratio: 2.756, index: 0.85, gain, bright: 0.06, hold: 0.28 });
+    tone(f * 2, at, dur * 0.6, { type: 'sine', gain: gain * 0.25 });
+  };
+  const leafRustle = (at, dur = 0.14, gain = 0.14) => noiseThrough(at, dur, 'bandpass', 2200, 3900, 1.8, (g, t) => {
+    g.setValueAtTime(0.0001, t);
+    g.exponentialRampToValueAtTime(gain, t + dur * 0.35);
+    g.exponentialRampToValueAtTime(0.0001, t + dur);
+  });
+  const flute = (f, at, dur = 0.45, gain = 0.12, slideTo = null) => {
+    pad(f, at, dur, { type: 'sine', gain, slideTo, attack: 0.04 });
+    pad(f * 2, at, dur, { type: 'sine', gain: gain * 0.16, slideTo: slideTo ? slideTo * 2 : null, attack: 0.06 });
+    noiseThrough(at, dur, 'bandpass', f * 2.2, f * 2.6, 4, (g, t) => {
+      g.setValueAtTime(0.0001, t);
+      g.exponentialRampToValueAtTime(gain * 0.18, t + Math.min(0.05, dur * 0.3));
+      g.exponentialRampToValueAtTime(0.0001, t + dur);
+    });
+  };
+
+  // Sakura Shrine instruments: Japanese koto plucks, bamboo shishi-odoshi
+  // knocks, and resonant bronze shrine temple bells.
+  const koto = (f, at, dur = 0.42, gain = 0.14) => {
+    fm(f, at, dur, { ratio: 2, index: 2.2, gain, bright: 0.05, hold: 0.18 });
+    tone(f * 1.005, at, dur * 0.6, { type: 'triangle', gain: gain * 0.45, slideTo: f });
+  };
+  const bamboo = (at, gain = 0.45, freq = 1150) => {
+    knock(at, { freq, q: 2.4, gain, dur: 0.075, body: 185 });
+    tone(freq * 0.48, at, 0.08, { type: 'sine', gain: gain * 0.25 });
+  };
+  const templeBell = (f, at, dur = 1.2, gain = 0.09) => {
+    fm(f, at, dur, { ratio: 2.41, index: 1.4, gain, bright: 0.08, hold: 0.45 });
+    tone(f * 0.5, at, dur, { type: 'sine', gain: gain * 0.6 });
+  };
+  // Clockwork Steampunk instruments: brass escapement ticks, steam bursts,
+  // and Victorian brass chimes.
+  const watchTick = (at, gain = 0.42, freq = 2600) => {
+    knock(at, { freq, q: 3.2, gain, dur: 0.032, body: 220 });
+    knock(at + 0.028, { freq: freq * 1.35, q: 3.5, gain: gain * 0.55, dur: 0.022, body: 0 });
+  };
+  const steamHiss = (at, dur = 0.22, gain = 0.22) => noiseThrough(at, dur, 'highpass', 3200, 1800, 0.9, (g, t) => {
+    g.setValueAtTime(0.0001, t);
+    g.exponentialRampToValueAtTime(gain, t + Math.min(0.03, dur * 0.25));
+    g.exponentialRampToValueAtTime(0.0001, t + dur);
+  });
+  const brassChime = (f, at, dur = 0.5, gain = 0.08) => fm(f, at, dur, { ratio: 3.0, index: 1.6, gain, bright: 0.08, hold: 0.25 });
 
   // The 3D board's capture effects (board3d.js): what travels with the piece
   // taking (trail, for dur seconds) and the burst where it lands. They
@@ -428,6 +483,207 @@ const sounds = (() => {
         whoosh(0.3, 0.24, 500, 5000, 0.14);
         impact(0.54, { gain: 0.6, dur: 0.45, low: 120 }); crash(0.54, 1.1, 0.18);
         [784, 988, 1175, 1568, 2349].forEach((f, i) => bell(f, 0.58 + i * 0.06, 0.5, 0.045));
+      },
+    },
+    // Mystical Forest: hollow wooden marimba & kalimba plucks, soft leaf
+    // rustles, breathy woodland pan-flute, and sparkling fairy wind-chimes.
+    forest: {
+      // Soft mossy step, subtle rustle of leaves, and a tiny dewdrop tap.
+      move: () => {
+        knock(0, { freq: 950, q: 1.1, gain: 0.34, dur: 0.065, body: 145 });
+        leafRustle(0, 0.11, 0.12);
+        marimba(587.33, 0.01, 0.14, 0.11); // D5 soft wood tap
+      },
+      // Swirling breeze through leaves, hollow stump knock, and a sparkling
+      // cascade of fairy chimes as the captured woodland creature floats away.
+      capture: () => {
+        leafRustle(0, 0.24, 0.24);
+        knock(0.01, { freq: 1100, q: 1.0, gain: 0.52, dur: 0.09, body: 120 });
+        marimba(440, 0.02, 0.22, 0.18);
+        [1174.66, 1479.98, 1760, 2349.32].forEach((f, i) => chime(f, 0.05 + i * 0.055, 0.42, 0.048));
+      },
+      // Two hollow wooden marimba knocks + twin fairy dewdrop chimes.
+      castle: () => {
+        leafRustle(0, 0.22, 0.14);
+        marimba(440, 0, 0.18, 0.18);
+        knock(0, { freq: 920, gain: 0.3, dur: 0.06, body: 135 });
+        marimba(587.33, 0.12, 0.22, 0.18);
+        knock(0.12, { freq: 1120, gain: 0.3, dur: 0.06, body: 155 });
+        chime(1479.98, 0.16, 0.35, 0.04);
+      },
+      // Enchanted fairy blessing: ascending Lydian celesta/harp arpeggio.
+      promote: () => {
+        leafRustle(0, 0.45, 0.2);
+        [587.33, 739.99, 880, 1108.73, 1174.66, 1479.98, 1760].forEach((f, i) => {
+          marimba(f * 0.5, i * 0.055, 0.28, 0.1);
+          chime(f, 0.02 + i * 0.055, 0.55, 0.052);
+        });
+      },
+      // Alert woodland owl / ocarina call + crystalline fairy warning chime.
+      check: () => {
+        knock(0, { freq: 1050, gain: 0.35, dur: 0.06, body: 140 });
+        flute(659.25, 0.02, 0.18, 0.14, 739.99);
+        flute(987.77, 0.14, 0.28, 0.15);
+        chime(1975.53, 0.14, 0.42, 0.055);
+      },
+      // Forest glade awakening: warm pan-flute fifth + fairy wind-chimes.
+      start: () => {
+        leafRustle(0, 0.45, 0.18);
+        flute(587.33, 0.02, 0.38, 0.13);
+        flute(880, 0.14, 0.52, 0.14);
+        [1174.66, 1479.98, 1760].forEach((f, i) => chime(f, 0.18 + i * 0.07, 0.65, 0.045));
+      },
+      // Joyful fairy-glade victory fanfare.
+      win: () => {
+        leafRustle(0, 0.6, 0.16);
+        flute(587.33, 0, 0.35, 0.12);
+        flute(739.99, 0.14, 0.35, 0.12);
+        flute(880, 0.28, 0.75, 0.14);
+        [587.33, 739.99, 880, 1174.66, 1479.98, 1760, 2349.32].forEach((f, i) => {
+          marimba(f * 0.5, i * 0.085, 0.35, 0.11);
+          chime(f, 0.04 + i * 0.085, 0.75, 0.052);
+        });
+      },
+      // Gentle wistful autumn woodland cadence.
+      loss: () => {
+        leafRustle(0, 0.7, 0.16);
+        flute(587.33, 0, 0.34, 0.13, 523.25);
+        flute(440, 0.26, 0.38, 0.13);
+        flute(349.23, 0.54, 0.75, 0.13, 329.63);
+        marimba(293.66, 0.56, 0.55, 0.14);
+      },
+      // Peaceful twin wind-chime harmonic fifths.
+      draw: () => {
+        leafRustle(0, 0.45, 0.12);
+        marimba(587.33, 0, 0.42, 0.14);
+        chime(880, 0.04, 0.65, 0.048);
+        marimba(587.33, 0.22, 0.5, 0.12);
+        chime(1174.66, 0.26, 0.75, 0.042);
+      },
+      // Warm woodland harp & flute chord fading into the trees.
+      end: () => {
+        leafRustle(0, 0.65, 0.14);
+        [293.66, 440, 587.33, 739.99].forEach((f, i) => {
+          marimba(f, i * 0.06, 0.7, 0.11);
+          chime(f * 2, 0.05 + i * 0.06, 0.9, 0.036);
+        });
+      },
+      // Crisp wooden cricket / woodpecker double-tap + dewdrop ping.
+      lowtime: () => {
+        marimba(1174.66, 0, 0.08, 0.14);
+        chime(2349.32, 0, 0.12, 0.04);
+        marimba(1174.66, 0.15, 0.08, 0.14);
+        chime(2349.32, 0.15, 0.14, 0.04);
+      },
+      // Soft hollow tree-stump bonk.
+      illegal: () => {
+        knock(0, { freq: 620, q: 1.5, gain: 0.4, dur: 0.09, body: 165 });
+        tone(175, 0, 0.13, { type: 'triangle', gain: 0.18, slideTo: 120 });
+      },
+      // Playful forest sprite call.
+      challenge: () => {
+        flute(783.99, 0, 0.2, 0.13, 880);
+        flute(1174.66, 0.14, 0.32, 0.14);
+        [1479.98, 1760, 2349.32].forEach((f, i) => chime(f, 0.14 + i * 0.05, 0.45, 0.045));
+      },
+      // Twinkling fairy-dust double chime.
+      ponderhit: () => {
+        chime(1479.98, 0.09, 0.22, 0.055);
+        chime(2217.46, 0.18, 0.42, 0.06);
+      },
+      // Enchanted forest duel: mossy drum thud, swirling leaf wind, climbing
+      // woodland harp/flute chords, and sparkling fairy-chime burst.
+      versus: () => {
+        tone(120, 0, 0.45, { gain: 0.38, slideTo: 48 });
+        leafRustle(0, 0.6, 0.26);
+        for (const [root, at, dur] of [[293.66, 0.04, 0.28], [329.63, 0.30, 0.28], [392.0, 0.56, 1.1]]) {
+          [1, 1.5, 2].forEach((m) => flute(root * m, at, dur, 0.075));
+          marimba(root, at, dur * 0.7, 0.14);
+        }
+        [783.99, 987.77, 1174.66, 1479.98, 1760, 2349.32].forEach((f, i) => chime(f, 0.58 + i * 0.055, 0.7, 0.052));
+      },
+    },
+    // Sakura Shrine: bamboo shishi-odoshi knocks, Hirajoshi koto plucks,
+    // and resonant bronze temple bells.
+    sakura: {
+      move: () => { bamboo(0, 0.38, 1180); koto(587.33, 0.01, 0.22, 0.08); },
+      capture: () => {
+        bamboo(0, 0.55, 960);
+        [587.33, 659.25, 698.46, 880, 932.33].forEach((f, i) => koto(f, 0.02 + i * 0.04, 0.42, 0.1));
+      },
+      castle: () => { bamboo(0, 0.4, 1100); bamboo(0.11, 0.44, 1340); koto(880, 0.12, 0.35, 0.09); },
+      promote: () => {
+        [587.33, 659.25, 698.46, 880, 932.33, 1174.66].forEach((f, i) => koto(f, i * 0.06, 0.55, 0.11));
+        templeBell(587.33, 0.32, 0.9, 0.07);
+      },
+      check: () => { bamboo(0, 0.42, 1000); templeBell(698.46, 0.03, 0.75, 0.09); koto(1174.66, 0.12, 0.35, 0.11); },
+      start: () => { templeBell(440, 0, 1.0, 0.08); [587.33, 659.25, 880, 1174.66].forEach((f, i) => koto(f, 0.08 + i * 0.08, 0.55, 0.1)); },
+      win: () => {
+        templeBell(587.33, 0, 1.2, 0.09);
+        [587.33, 659.25, 880, 932.33, 1174.66, 1318.5].forEach((f, i) => koto(f, 0.06 + i * 0.085, 0.7, 0.11));
+      },
+      loss: () => {
+        [698.46, 659.25, 587.33, 440].forEach((f, i) => koto(f, i * 0.16, 0.65, 0.11));
+        templeBell(293.66, 0.45, 1.3, 0.09);
+      },
+      draw: () => { templeBell(440, 0, 0.9, 0.07); koto(587.33, 0.12, 0.5, 0.1); koto(880, 0.28, 0.6, 0.09); },
+      end: () => { templeBell(440, 0, 1.2, 0.08); [587.33, 880, 1174.66].forEach((f, i) => koto(f, i * 0.07, 0.75, 0.09)); },
+      lowtime: () => { bamboo(0, 0.36, 1650); bamboo(0.15, 0.36, 1650); },
+      illegal: () => bamboo(0, 0.45, 680),
+      challenge: () => { [659.25, 880, 1174.66].forEach((f, i) => koto(f, i * 0.07, 0.42, 0.11)); templeBell(880, 0.18, 0.7, 0.06); },
+      ponderhit: () => { koto(1174.66, 0.09, 0.25, 0.1); koto(1760, 0.17, 0.4, 0.11); },
+      versus: () => {
+        templeBell(293.66, 0, 1.3, 0.1);
+        [293.66, 329.63, 440, 587.33, 659.25, 880, 1174.66].forEach((f, i) => koto(f, 0.06 + i * 0.075, 0.65, 0.11));
+        templeBell(587.33, 0.56, 1.2, 0.09);
+      },
+    },
+    // Clockwork Steampunk: crisp mechanical watch-ticks, brass gear clacks,
+    // pressurized steam-valve bursts, and Victorian brass chimes.
+    steampunk: {
+      move: () => watchTick(0, 0.42, 2600),
+      capture: () => {
+        watchTick(0, 0.55, 2100);
+        steamHiss(0.02, 0.28, 0.28);
+        impact(0.01, { gain: 0.32, dur: 0.12, from: 3200, to: 420, low: 120 });
+        brassChime(659.25, 0.04, 0.35, 0.07);
+      },
+      castle: () => { watchTick(0, 0.44, 2400); watchTick(0.11, 0.48, 2900); steamHiss(0.08, 0.18, 0.14); },
+      promote: () => {
+        steamHiss(0, 0.32, 0.2);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+          watchTick(i * 0.055, 0.22, 2800 + i * 250);
+          brassChime(f, 0.03 + i * 0.06, 0.48, 0.075);
+        });
+      },
+      check: () => { watchTick(0, 0.45, 2400); brassChime(987.77, 0.02, 0.24, 0.09); brassChime(1318.5, 0.12, 0.36, 0.09); steamHiss(0.04, 0.16, 0.14); },
+      start: () => {
+        steamHiss(0, 0.35, 0.18);
+        [0, 0.08, 0.16].forEach((t, i) => watchTick(t, 0.3, 2200 + i * 400));
+        brassChime(523.25, 0.16, 0.5, 0.08);
+        brassChime(783.99, 0.26, 0.65, 0.08);
+      },
+      win: () => {
+        steamHiss(0, 0.45, 0.2);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => brassChime(f, i * 0.09, 0.65, 0.085));
+      },
+      loss: () => {
+        steamHiss(0, 0.55, 0.22);
+        [440, 392, 329.63, 261.63].forEach((f, i) => brassChime(f, i * 0.15, 0.6, 0.08));
+      },
+      draw: () => { watchTick(0, 0.35, 2400); brassChime(587.33, 0.04, 0.45, 0.08); brassChime(587.33, 0.22, 0.55, 0.07); },
+      end: () => { steamHiss(0, 0.4, 0.16); [392, 523.25, 783.99].forEach((f, i) => brassChime(f, i * 0.07, 0.85, 0.07)); },
+      lowtime: () => { watchTick(0, 0.48, 3400); watchTick(0.14, 0.48, 3400); },
+      illegal: () => { knock(0, { freq: 900, q: 2.0, gain: 0.45, dur: 0.08, body: 140 }); steamHiss(0, 0.1, 0.14); },
+      challenge: () => { steamHiss(0, 0.22, 0.18); brassChime(783.99, 0.06, 0.24, 0.085); brassChime(1174.66, 0.18, 0.42, 0.09); },
+      ponderhit: () => { watchTick(0.08, 0.28, 3200); brassChime(1318.5, 0.1, 0.2, 0.075); brassChime(1975.5, 0.18, 0.38, 0.08); },
+      versus: () => {
+        steamHiss(0, 0.55, 0.28);
+        impact(0, { gain: 0.5, dur: 0.32, low: 110 });
+        [329.63, 392, 493.88, 659.25, 987.77].forEach((f, i) => {
+          watchTick(0.05 + i * 0.09, 0.32, 2400 + i * 250);
+          brassChime(f, 0.08 + i * 0.1, 0.65, 0.085);
+        });
       },
     },
   };

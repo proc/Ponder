@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 50">
+  <defs>
+    <linearGradient id="wood" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e8c896"/>
+      <stop offset="28%" stop-color="#fff8ea"/>
+      <stop offset="62%" stop-color="#efd5a6"/>
+      <stop offset="100%" stop-color="#be8e52"/>
+    </linearGradient>
+    <linearGradient id="wood-hi" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#fff3d6" stop-opacity="0"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#wood); stroke: #3b200e; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+      .line { fill: none; stroke: #6e4423; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+      .hi { fill: none; stroke: #fffaf0; stroke-width: 1.1; stroke-linecap: round; opacity: 0.72; }
+      .dot { fill: #3b200e; }
+      .sh { fill: #261206; opacity: 0.22; }
+    </style>
+  </defs>
+  
+  <ellipse class="sh" cx="20" cy="47.8" rx="16" ry="2.0"/>
+  <circle class="body" cx="20" cy="5.2" r="3.1"/>
+  <path class="body" d="M20 8.5c-5.8 3.6-9.2 9.4-8.6 15.2.4 3.4 2.1 5.8 4.2 7.2h8.8c2.1-1.4 3.8-3.8 4.2-7.2.6-5.8-2.8-11.6-8.6-15.2Z"/>
+  <path class="body" d="M13 30.8h14c.9 0 1.4.8 1.1 1.6-.4 1.1-1.4 1.8-2.8 1.8H14.7c-1.4 0-2.4-.7-2.8-1.8-.3-.8.2-1.6 1.1-1.6Z"/>
+  <path class="body" d="M14.2 34.2c-.6 2.8-2.8 5.2-5.6 7.2h22.8c-2.8-2-5-4.4-5.6-7.2H14.2Z"/>
+  <rect class="body" x="6" y="41.4" width="28" height="5.6" rx="2.5"/>
+  <path class="line" d="M19.8 15.5l5.4-4.2M15.4 25.5h9.2M9.2 44.2h21.6"/>
+  <path class="hi" d="M16.2 13.8c-1.8 2.6-2.8 6-2.4 9.5"/>
+</svg>

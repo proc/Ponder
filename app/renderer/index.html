@@ -124,7 +124,7 @@
                 <span class="an-target" id="an-target"></span>
                 <span class="an-actions">
                   <button type="button" class="small" id="an-ai" title="Ask an AI model for commentary on this game and add it as annotations (the endpoint is set in Settings → AI)">AI annotate</button>
-                  <button type="button" class="small" id="an-save" title="Write the game with its comments, marks and variations into its PGN file">Save</button>
+                  <span class="an-saved" id="an-save" role="status"></span>
                 </span>
               </div>
               <p class="hint an-ai-state" id="an-ai-state" hidden></p>
@@ -925,9 +925,6 @@
 
   <!-- Floating windows that are hidden: a button for each brings it back. -->
   <div id="float-tray">
-    <button type="button" id="engine-pill" title="Show the engine window" hidden>
-      <span class="pill-name"></span><span class="pill-depth" hidden><small>Depth</small><b></b></span>
-    </button>
   </div>
 
   <!-- Challenges sent, floating over the app with how each one stands. -->
@@ -1004,41 +1001,12 @@
       </div>
       <p class="hint aic-note" id="aic-note">Each message goes to the AI endpoint with the game on the board and the position shown.</p>
       <div class="cm-view" id="cm-view">
-        <div class="cm-settings">
-          <label class="cm-row" for="cm-on" title="While a game is played, the AI model comments on it every few moves, and sums it up when it ends"><span class="cm-row-text">Live commentary <span class="cm-row-sub">on the game being played, and a summary when it ends</span></span><input type="checkbox" class="lx-switch" id="cm-on" role="switch"></label>
-          <div class="cm-row"><label class="cm-row-text" for="cm-every" title="How often a comment is asked for">Comment every</label><select id="cm-every">
-            <option value="1">move</option><option value="2">2 moves</option><option value="3">3 moves</option><option value="5">5 moves</option><option value="8">8 moves</option>
-          </select></div>
-          <label class="cm-row" for="cm-pip" title="A little pixel-art chess piece (chosen in Settings → AI) floats over the window and says each comment in a comic speech bubble, in place of the commentary card beside the board. Drag it anywhere; click it to show or put away the bubble"><span class="cm-row-text">Commentator character <span class="cm-row-sub">says it in a speech bubble over the window</span></span><input type="checkbox" class="lx-switch" id="cm-pip" role="switch"></label>
-          <label class="cm-row" for="cm-speak" title="Each comment and the summary are read aloud when they are complete, in a voice of this computer"><span class="cm-row-text">Read aloud</span><input type="checkbox" class="lx-switch" id="cm-speak" role="switch"></label>
-          <div class="cm-row cm-voice">
-            <select id="cm-voice" title="The voice that reads" aria-label="Voice"></select>
-            <select id="cm-rate" title="How fast it reads" aria-label="Reading speed">
-              <option value="0.85">Slow</option><option value="1">Normal</option><option value="1.2">Fast</option><option value="1.45">Faster</option>
-            </select>
-            <button type="button" class="small" id="cm-test" title="Hear the voice">Test</button>
-          </div>
-        </div>
-        <div class="cm-settings ec-settings">
-          <label class="cm-row" for="ec-on" title="In the games an engine plays, it answers its opponent’s moves in the game chat every few moves, in character. The AI model writes each message from what the engine itself thinks of the position: its evaluation, its move and the line it expects. It is for your engine’s games on Lichess: each message is posted in the game’s chat, for its opponent and for the spectators. A game you play yourself against an engine on this computer has no engine chat."><span class="cm-row-text">Engine chat <span class="cm-row-sub">your engine answers its opponent’s moves in its Lichess games, in character</span></span><input type="checkbox" class="lx-switch" id="ec-on" role="switch"></label>
-          <div class="cm-row"><label class="cm-row-text" for="ec-every" title="How often the engine says something: after so many of its opponent’s moves">Answer every</label><select id="ec-every">
-            <option value="1">move</option><option value="2">2 moves</option><option value="3">3 moves</option><option value="5">5 moves</option><option value="8">8 moves</option>
-          </select></div>
-          <div class="cm-row"><label class="cm-row-text" for="ec-chatty" title="How often the engine speaks up about what happens in the game. A blunder, a mate found, a big swing, a queen taken or a draw offer always gets a word; a mistake, leaving the opening book, a repetition, a drawish position or a low clock does now and then: rarely when quiet, often when chatty. Its personality adds to this: a stoic says less, a streamer more.">Chattiness</label><select id="ec-chatty">
-            <option value="quiet">Quiet</option><option value="normal">Normal</option><option value="chatty">Chatty</option>
-          </select></div>
-          <div class="cm-row"><label class="cm-row-text" for="ec-for" title="Each engine can have its own name and personality. Choose an engine to give it its own; one without its own uses those for every engine.">Personality of</label><span class="ec-for"><select id="ec-for"></select><button type="button" class="small" id="ec-for-reset" hidden title="Use every engine’s name and personality for this engine again" aria-label="Use every engine’s name and personality for this engine again">↺</button></span></div>
-          <div class="cm-row"><label class="cm-row-text" for="ec-name" title="The name the engine goes by in the chat. Left empty, it uses its own name.">Name</label><input type="text" id="ec-name" maxlength="40" spellcheck="false" placeholder="The engine’s own name"></div>
-          <div class="cm-row"><label class="cm-row-text" for="ec-style" title="How the engine talks in the chat. Whatever its personality, it stays kind to its opponent.">Personality</label><span class="ec-for"><select id="ec-style"></select><button type="button" class="small" id="ec-style-edit" title="Change this personality’s name or how it talks. Every engine with this personality talks the new way." aria-label="Edit this personality" aria-expanded="false" aria-controls="ec-preset">✎</button><button type="button" class="small" id="ec-style-new" title="Make a personality of your own, starting from this one" aria-label="New personality">+</button></span></div>
-          <div class="ec-preset" id="ec-preset" hidden>
-            <div class="cm-row"><label class="cm-row-text" for="ec-preset-label">Preset name</label><input type="text" id="ec-preset-label" maxlength="40" spellcheck="false"></div>
-            <div class="cm-row ec-custom-row"><textarea id="ec-preset-text" maxlength="400" rows="4" spellcheck="true" aria-label="How this personality talks" placeholder="Describe how the engine talks: its manner, what it cares about, its quirks."></textarea></div>
-            <div class="cm-row ec-preset-foot"><span class="cm-row-sub" id="ec-preset-note"></span><span class="ec-for"><button type="button" class="small" id="ec-preset-reset-all" title="Put back every built-in personality’s own name and words. Your own personalities are kept.">Reset all presets</button><button type="button" class="small" id="ec-preset-reset" title="Put back this personality’s own name and words">Reset to default</button><button type="button" class="small" id="ec-preset-delete" title="Delete this personality of your own. Engines that had it go back to Friendly.">Delete</button><button type="button" class="small" id="ec-preset-done">Done</button></span></div>
-          </div>
-          <div class="cm-row ec-custom-row" hidden><textarea id="ec-custom" maxlength="400" rows="3" spellcheck="true" aria-label="Your own personality" placeholder="Describe how the engine talks: its manner, what it cares about, its quirks. For example: a cheerful pirate who loves knights and hates trading queens."></textarea></div>
-          <div class="cm-row"><span class="cm-row-text">Preview <span class="cm-row-sub">hear this personality in made-up moments of a game; nothing is posted</span></span><button type="button" class="small" id="ec-preview-run" title="The AI writes the engine’s messages for a few made-up moments of a game (a greeting, a blunder, winning, losing, a drawish endgame, its search figures, an answer in the chat and its last message), with the name and personality shown above, the same way as in a real game. Nothing goes to Lichess. Each one is a request to your AI model.">Preview</button></div>
-          <div class="ec-preview" id="ec-preview" hidden aria-live="polite"></div>
-          <p class="hint error ec-note" id="ec-note" hidden></p>
+        <div class="cm-bar" id="cm-bar">
+          <span class="cm-state" id="cm-state"><i class="cm-led" aria-hidden="true"></i><span class="cm-state-text"><b id="cm-state-name">Off</b><span id="cm-state-sub"></span></span></span>
+          <span class="lx-spacer"></span>
+          <button type="button" class="aic-tool cm-speak-btn" id="cm-bar-speak" aria-pressed="false" title="Read the commentary aloud" aria-label="Read aloud"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path class="spk-waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/><path class="spk-off" d="M22 9l-6 6M16 9l6 6"/></g></svg></button>
+          <button type="button" class="aic-tool" id="cm-bar-settings" title="Commentary settings: how often, the voice, the commentator and the engine chat" aria-label="Commentary settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></g></svg></button>
+          <button type="button" class="small primary" id="cm-toggle">Turn on</button>
         </div>
         <div class="cm-feed" id="cm-feed" role="log" aria-live="polite" tabindex="0"></div>
         <p class="hint cm-note" id="cm-note"></p>
@@ -1070,12 +1038,20 @@
           <legend>White</legend>
           <label class="row who-human">Name <input type="text" class="human-name" placeholder="Optional" maxlength="40"></label>
           <label class="row who-engine">Engine <select class="engine-select"></select></label>
+          <div class="strength" hidden>
+            <label class="strength-head"><input type="checkbox" class="strength-limit"> <span>Limit strength</span> <output class="strength-value"></output></label>
+            <div class="strength-ctl"><span class="strength-end strength-min"></span><input type="range" class="strength-elo" aria-label="Engine strength (Elo)"><span class="strength-end strength-max"></span></div>
+          </div>
           <div class="tc"></div>
         </fieldset>
         <fieldset data-slot="1">
           <legend>Black</legend>
           <label class="row who-human">Name <input type="text" class="human-name" placeholder="Optional" maxlength="40"></label>
           <label class="row who-engine">Engine <select class="engine-select"></select></label>
+          <div class="strength" hidden>
+            <label class="strength-head"><input type="checkbox" class="strength-limit"> <span>Limit strength</span> <output class="strength-value"></output></label>
+            <div class="strength-ctl"><span class="strength-end strength-min"></span><input type="range" class="strength-elo" aria-label="Engine strength (Elo)"><span class="strength-end strength-max"></span></div>
+          </div>
           <div class="tc"></div>
         </fieldset>
       </div>
@@ -1121,15 +1097,16 @@
   <dialog id="dlg-settings">
     <form method="dialog" id="form-settings">
       <h2>Settings</h2>
-      <div class="tabs settings-tabs" role="tablist">
-        <button type="button" role="tab" class="tab active" data-pane="general">General</button>
-        <button type="button" role="tab" class="tab" data-pane="appearance">Appearance</button>
-        <button type="button" role="tab" class="tab" data-pane="engines">Engines</button>
-        <button type="button" role="tab" class="tab" data-pane="analysis">Analysis</button>
-        <button type="button" role="tab" class="tab" data-pane="ai">AI</button>
-        <button type="button" role="tab" class="tab" data-pane="database">Database</button>
-        <button type="button" role="tab" class="tab" data-pane="lichess">Lichess</button>
-        <button type="button" role="tab" class="tab" data-pane="web">Web</button>
+      <div class="tabs settings-tabs" role="tablist" aria-orientation="vertical">
+        <button type="button" role="tab" class="tab active" data-pane="general"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></g></svg><span>General</span></button>
+        <button type="button" role="tab" class="tab" data-pane="appearance"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></g></svg><span>Appearance</span></button>
+        <button type="button" role="tab" class="tab" data-pane="engines"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></g></svg><span>Engines</span></button>
+        <button type="button" role="tab" class="tab" data-pane="analysis"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></g></svg><span>Analysis</span></button>
+        <button type="button" role="tab" class="tab" data-pane="ai"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></g></svg><span>AI</span></button>
+        <button type="button" role="tab" class="tab ai-only" data-pane="commentary"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.8h4.5"/></g></svg><span>Commentary</span></button>
+        <button type="button" role="tab" class="tab" data-pane="database"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></g></svg><span>Database</span></button>
+        <button type="button" role="tab" class="tab" data-pane="lichess"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21h8M10 21c0-3 1-5 3-7-2.5 0-4-1-4-3 0-3 3-5 3-7 3 1 6 4 6 9 0 3-1 5-2 8"/><path d="M12 4c-3 1-6 4-7 8l3 1"/></g></svg><span>Lichess</span></button>
+        <button type="button" role="tab" class="tab" data-pane="web"><svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/></g></svg><span>Web</span></button>
       </div>
 
       <div class="settings-pane" data-pane="general">
@@ -1272,22 +1249,50 @@
       </div>
 
       <div class="settings-pane" data-pane="engines" hidden>
-        <p class="hint">UCI engines for playing and analysis. Add an engine by choosing its program file. Pick an engine in the list to rename it, set the command line it starts with, edit its options (threads, hash size, …) or remove it.</p>
-        <div class="engine-tools">
-          <span class="hint" id="engine-count"></span>
-          <button type="button" id="engine-add">Add engine…</button>
-        </div>
-        <p class="error" id="engine-error" hidden></p>
-        <div class="engine-manager">
-          <div class="engine-side">
-            <input type="search" id="engine-filter" placeholder="Find an engine" aria-label="Find an engine" spellcheck="false">
-            <div id="engine-list" role="listbox" aria-label="Engines"></div>
+        <div class="em" id="em">
+          <div class="em-stats" id="em-stats"></div>
+          <div class="em-toolbar">
+            <label class="em-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></g></svg>
+              <input type="search" id="engine-filter" placeholder="Search engines, authors, groups, notes" aria-label="Search engines" spellcheck="false">
+              <kbd>/</kbd>
+            </label>
+            <span class="em-spacer"></span>
+            <label class="em-sort" title="Order of the engines in each group"><span>Sort</span>
+              <select id="em-sort">
+                <option value="name">Name</option>
+                <option value="recent">Recently added</option>
+                <option value="speed">Speed (benchmark)</option>
+                <option value="status">Status</option>
+              </select>
+            </label>
+            <div class="em-view" role="radiogroup" aria-label="View">
+              <button type="button" role="radio" data-view="list" title="List"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/></g></svg></button>
+              <button type="button" role="radio" data-view="cards" title="Cards"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></g></svg></button>
+            </div>
+            <button type="button" class="small" id="em-check-all" title="Start every engine and check that it answers as a UCI engine">Check all</button>
+            <button type="button" class="small" id="engine-new-group" title="Make a group, then drag engines into it">New group</button>
+            <button type="button" class="primary" id="engine-add" title="Choose an engine's program file. You can also drop program files on the list.">Add engine…</button>
           </div>
-          <div id="engine-detail" aria-live="polite"></div>
+          <p class="error" id="engine-error" hidden></p>
+          <div class="em-main" id="em-main">
+            <div class="em-listbox" id="em-listbox">
+              <div class="em-chips" id="em-chips" role="radiogroup" aria-label="Show"></div>
+              <div id="engine-list" role="listbox" aria-label="Engines" aria-multiselectable="true"></div>
+              <div class="em-bulk" id="em-bulk" hidden></div>
+              <div class="em-drop" id="em-drop" hidden><div><b>Drop to add</b><span>Each program file becomes an engine</span></div></div>
+            </div>
+            <div id="engine-detail" aria-live="polite"></div>
+          </div>
+          <div class="em-foot">
+            <span class="em-keys"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Space</kbd> select <kbd>⌘D</kbd> clone <kbd>F2</kbd> rename <kbd>⌫</kbd> remove <kbd>/</kbd> search</span>
+            <div class="engine-undo" id="engine-undo" role="status" hidden></div>
+          </div>
         </div>
       </div>
 
       <div class="settings-pane" data-pane="analysis" hidden>
+        <h3 class="set-group">Engine analysis</h3>
         <div class="set-card">
           <div class="set-row">
             <label class="set-label" for="analysis-engine">Analysis engine</label>
@@ -1304,7 +1309,8 @@
       </div>
 
       <div class="settings-pane ai-settings" data-pane="ai" hidden>
-        <p class="hint">The AI model used for <b>AI annotate</b> (under Annotate in the Moves tab), the <b>AI</b> panel's chat and the live commentary: from <b>OpenAI</b>, <b>Claude</b> (Anthropic) or <b>Google AI</b> (Gemini) with your API key, or from any OpenAI-compatible server, such as a local one (oMLX, LM Studio, Ollama, llama.cpp, vLLM).</p>
+        <p class="hint">The AI model used for <b>AI annotate</b> (under Annotate in the Moves tab), the <b>AI</b> panel's chat, the live commentary and the engine chat (set up under <b>Commentary</b>): from <b>OpenAI</b>, <b>Claude</b> (Anthropic) or <b>Google AI</b> (Gemini) with your API key, or from any OpenAI-compatible server, such as a local one (oMLX, LM Studio, Ollama, llama.cpp, vLLM).</p>
+        <h3 class="set-group">AI model</h3>
         <div class="set-card">
           <label class="set-row" for="ai-enabled"><span class="set-label">Use an AI model <span class="set-sub">for AI annotate, the AI chat and the live commentary</span></span><input type="checkbox" class="lx-switch" id="ai-enabled" role="switch"></label>
         </div>
@@ -1321,13 +1327,42 @@
         </div>
         <p class="hint" id="ai-note">Nothing is sent until you press AI annotate or send a message in the AI panel: then the game on the board goes to this endpoint, as PGN, with the position shown. It waits for the answer as long as the model takes; Stop cancels it.</p>
         </div>
-        <h3 class="set-group">Commentary voice</h3>
+      </div>
+
+      <div class="settings-pane cm-settings-pane" data-pane="commentary" hidden>
+        <p class="hint">The AI model (Settings → AI) comments on the game being played and sums it up when it ends. Turn it on and off from the AI panel’s Commentary view; the rest is set here.</p>
+        <h3 class="set-group">Live commentary</h3>
+        <div class="set-card">
+          <label class="set-row" for="cm-on" title="While a game is played, the AI model comments on it every few moves, and sums it up when it ends"><span class="set-label">Live commentary <span class="set-sub">on the game being played, and a summary when it ends</span></span><input type="checkbox" class="lx-switch" id="cm-on" role="switch"></label>
+          <div class="set-row"><label class="set-label" for="cm-every" title="How often a comment is asked for">Comment every</label><select id="cm-every">
+            <option value="1">move</option><option value="2">2 moves</option><option value="3">3 moves</option><option value="5">5 moves</option><option value="8">8 moves</option>
+          </select></div>
+        </div>
+        <p class="set-foot">Each comment sends the model the game so far as PGN (the players, their ratings and every move) and the position now.</p>
+        <h3 class="set-group ai-only">Commentator</h3>
+        <div class="set-card ai-only">
+          <label class="set-row" for="cmt-on" title="A little pixel-art chess piece floats over the window and says each live comment in a comic speech bubble, in place of the commentary card beside the board"><span class="set-label">Show a commentator character <span class="set-sub">that says the live commentary</span></span><input type="checkbox" class="lx-switch" id="cmt-on" role="switch"></label>
+          <div class="cmt-cast" id="cmt-cast" role="radiogroup" aria-label="Commentator"></div>
+        </div>
+        <p class="set-foot">Drag the character anywhere over the window; click it to show or put away its last comment.</p>
+        <h3 class="set-group">Read aloud</h3>
+        <div class="set-card">
+          <label class="set-row" for="cm-speak" title="Each comment and the summary are read aloud when they are complete, in a voice of this computer"><span class="set-label">Read aloud</span><input type="checkbox" class="lx-switch" id="cm-speak" role="switch"></label>
+          <div class="set-row cm-voice-row"><span class="set-label">Voice <span class="set-sub">one of this computer’s, or the speech service below</span></span><span class="cm-voice">
+            <select id="cm-voice" title="The voice that reads" aria-label="Voice"></select>
+            <select id="cm-rate" title="How fast it reads" aria-label="Reading speed">
+              <option value="0.85">Slow</option><option value="1">Normal</option><option value="1.2">Fast</option><option value="1.45">Faster</option>
+            </select>
+            <button type="button" class="small" id="cm-test" title="Hear the voice">Test</button></span>
+          </div>
+        </div>
+        <h3 class="set-group">Speech service</h3>
         <div class="set-card">
           <label class="set-row" for="tts-enabled"><span class="set-label">Use a speech service <span class="set-sub">OpenAI, Google AI or a server of your own reads the commentary aloud; the computer's own voices need none</span></span><input type="checkbox" class="lx-switch" id="tts-enabled" role="switch"></label>
         </div>
         <div id="tts-fields" hidden>
         <div class="set-card">
-        <label class="row" title="Who makes the sound. OpenAI and Google AI use the key of the AI chat above when they have none of their own. Claude cannot be chosen: Anthropic offers no text-to-speech.">Service <select id="tts-provider" aria-label="Speech service"></select></label>
+        <label class="row" title="Who makes the sound. OpenAI and Google AI use the key set in Settings → AI when they have none of their own. Claude cannot be chosen: Anthropic offers no text-to-speech.">Service <select id="tts-provider" aria-label="Speech service"></select></label>
         <p class="hint tts-claude" id="tts-claude-note">Claude is not offered: Anthropic has no text-to-speech. Claude can still write the commentary for another service to read.</p>
         <label class="row" id="tts-url-row" title="An OpenAI-compatible text-to-speech API (POST …/v1/audio/speech) of your own, such as Kokoro-FastAPI, openedai-speech or LocalAI. localhost:8880 is enough for a local server.">Address <input type="text" id="tts-url" spellcheck="false" autocomplete="off" placeholder="localhost:8880"></label>
         <label class="row" title="The speech model. Refresh asks the service again which models it has.">Model
@@ -1337,19 +1372,36 @@
           <span class="ai-model"><select id="tts-voice" aria-label="Voice"></select>
             <button type="button" class="small" id="tts-test" title="Hear the voice: a sentence is sent to the service">Test voice</button></span></label>
         <label class="row" id="tts-style-row" title="How to speak, for models that take it (OpenAI's gpt-4o-mini-tts and Google's Gemini speech models): for example “an excited sports commentator, quick and lively”. Leave it empty for the others.">Style <input type="text" id="tts-style" spellcheck="false" autocomplete="off" placeholder="Optional, for example “a lively sports commentator”"></label>
-        <label class="row" title="Kept encrypted on this computer, never shown again. OpenAI and Google AI use the key of the AI chat above when this is empty; local servers usually need none.">API key <input type="password" id="tts-key" autocomplete="off" placeholder="Not needed for most local servers"></label>
+        <label class="row" title="Kept encrypted on this computer, never shown again. OpenAI and Google AI use the key set in Settings → AI when this is empty; local servers usually need none.">API key <input type="password" id="tts-key" autocomplete="off" placeholder="Not needed for most local servers"></label>
         </div>
-        <p class="hint" id="tts-note">To use it, choose the speech service as the voice in the AI panel's Commentary view, with <b>Read aloud</b> on. Each comment's words are then sent to the service and the sound it answers with is played.</p>
+        <p class="hint" id="tts-note">To use it, choose the speech service as the voice under <b>Read aloud</b>, and turn reading aloud on. Each comment's words are then sent to the service and the sound it answers with is played.</p>
         </div>
-        <h3 class="set-group ai-only">Commentator</h3>
-        <div class="set-card ai-only">
-          <label class="set-row" for="cmt-on" title="A little pixel-art chess piece floats over the window and says each live comment in a comic speech bubble, in place of the commentary card beside the board"><span class="set-label">Show a commentator character <span class="set-sub">that says the live commentary</span></span><input type="checkbox" class="lx-switch" id="cmt-on" role="switch"></label>
-          <div class="cmt-cast" id="cmt-cast" role="radiogroup" aria-label="Commentator"></div>
+        <h3 class="set-group">Engine chat</h3>
+        <div class="set-card ec-settings">
+          <label class="cm-row" for="ec-on" title="In the games an engine plays, it answers its opponent’s moves in the game chat every few moves, in character. The AI model writes each message from what the engine itself thinks of the position: its evaluation, its move and the line it expects. It is for your engine’s games on Lichess: each message is posted in the game’s chat, for its opponent and for the spectators. A game you play yourself against an engine on this computer has no engine chat."><span class="cm-row-text">Engine chat <span class="cm-row-sub">your engine answers its opponent’s moves in its Lichess games, in character</span></span><input type="checkbox" class="lx-switch" id="ec-on" role="switch"></label>
+          <div class="cm-row"><label class="cm-row-text" for="ec-every" title="How often the engine says something: after so many of its opponent’s moves">Answer every</label><select id="ec-every">
+            <option value="1">move</option><option value="2">2 moves</option><option value="3">3 moves</option><option value="5">5 moves</option><option value="8">8 moves</option>
+          </select></div>
+          <div class="cm-row"><label class="cm-row-text" for="ec-chatty" title="How often the engine speaks up about what happens in the game. A blunder, a mate found, a big swing, a queen taken or a draw offer always gets a word; a mistake, leaving the opening book, a repetition, a drawish position or a low clock does now and then: rarely when quiet, often when chatty. Its personality adds to this: a stoic says less, a streamer more.">Chattiness</label><select id="ec-chatty">
+            <option value="quiet">Quiet</option><option value="normal">Normal</option><option value="chatty">Chatty</option>
+          </select></div>
+          <div class="cm-row"><label class="cm-row-text" for="ec-for" title="Each engine can have its own name and personality. Choose an engine to give it its own; one without its own uses those for every engine.">Personality of</label><span class="ec-for"><select id="ec-for"></select><button type="button" class="small" id="ec-for-reset" hidden title="Use every engine’s name and personality for this engine again" aria-label="Use every engine’s name and personality for this engine again">↺</button></span></div>
+          <div class="cm-row"><label class="cm-row-text" for="ec-name" title="The name the engine goes by in the chat. Left empty, it uses its own name.">Name</label><input type="text" id="ec-name" maxlength="40" spellcheck="false" placeholder="The engine’s own name"></div>
+          <div class="cm-row"><label class="cm-row-text" for="ec-style" title="How the engine talks in the chat. Whatever its personality, it stays kind to its opponent.">Personality</label><span class="ec-for"><select id="ec-style"></select><button type="button" class="small" id="ec-style-edit" title="Change this personality’s name or how it talks. Every engine with this personality talks the new way." aria-label="Edit this personality" aria-expanded="false" aria-controls="ec-preset">✎</button><button type="button" class="small" id="ec-style-new" title="Make a personality of your own, starting from this one" aria-label="New personality">+</button></span></div>
+          <div class="ec-preset" id="ec-preset" hidden>
+            <div class="cm-row"><label class="cm-row-text" for="ec-preset-label">Preset name</label><input type="text" id="ec-preset-label" maxlength="40" spellcheck="false"></div>
+            <div class="cm-row ec-custom-row"><textarea id="ec-preset-text" maxlength="400" rows="4" spellcheck="true" aria-label="How this personality talks" placeholder="Describe how the engine talks: its manner, what it cares about, its quirks."></textarea></div>
+            <div class="cm-row ec-preset-foot"><span class="cm-row-sub" id="ec-preset-note"></span><span class="ec-for"><button type="button" class="small" id="ec-preset-reset-all" title="Put back every built-in personality’s own name and words. Your own personalities are kept.">Reset all presets</button><button type="button" class="small" id="ec-preset-reset" title="Put back this personality’s own name and words">Reset to default</button><button type="button" class="small" id="ec-preset-delete" title="Delete this personality of your own. Engines that had it go back to Friendly.">Delete</button><button type="button" class="small" id="ec-preset-done">Done</button></span></div>
+          </div>
+          <div class="cm-row ec-custom-row" hidden><textarea id="ec-custom" maxlength="400" rows="3" spellcheck="true" aria-label="Your own personality" placeholder="Describe how the engine talks: its manner, what it cares about, its quirks. For example: a cheerful pirate who loves knights and hates trading queens."></textarea></div>
+          <div class="cm-row"><span class="cm-row-text">Preview <span class="cm-row-sub">hear this personality in made-up moments of a game; nothing is posted</span></span><button type="button" class="small" id="ec-preview-run" title="The AI writes the engine’s messages for a few made-up moments of a game (a greeting, a blunder, winning, losing, a drawish endgame, its search figures, an answer in the chat and its last message), with the name and personality shown above, the same way as in a real game. Nothing goes to Lichess. Each one is a request to your AI model.">Preview</button></div>
+          <div class="ec-preview" id="ec-preview" hidden aria-live="polite"></div>
+          <p class="hint error ec-note" id="ec-note" hidden></p>
         </div>
-        <p class="hint">Live commentary is turned on in the AI panel's Commentary view. Drag the character anywhere over the window; click it to show or put away its last comment.</p>
       </div>
 
       <div class="settings-pane" data-pane="database" hidden>
+        <h3 class="set-group">PGN database</h3>
         <div class="set-card">
           <label class="set-row" for="db-on"><span class="set-label">Save finished games to a PGN database</span><input type="checkbox" class="lx-switch" id="db-on" role="switch"></label>
           <div class="set-row db-file"><span class="set-label">File</span>
@@ -1370,6 +1422,7 @@
       <div class="settings-pane" data-pane="web" hidden>
         <!-- In the window: turning it on, and who may sign in. -->
         <div id="web-host">
+          <h3 class="set-group">Browser access</h3>
           <div class="set-card">
             <label class="set-row" for="web-on"><span class="set-label">Open Ponder in a browser, over Tailscale<span class="set-sub" id="web-status"></span></span><input type="checkbox" class="lx-switch" id="web-on" role="switch"></label>
             <div class="set-row db-file"><span class="set-label">Address</span>
@@ -1396,6 +1449,7 @@
         </div>
         <!-- In a browser: who is signed in. -->
         <div id="web-guest" hidden>
+          <h3 class="set-group">Signed in</h3>
           <div class="set-card">
             <div class="set-row"><span class="set-label"><span id="web-me-name">Signed in</span><span class="set-sub" id="web-me-login"></span></span><button type="button" id="web-signout">Sign out</button></div>
           </div>
@@ -1405,12 +1459,13 @@
 
       <div class="settings-pane" data-pane="lichess" hidden>
         <p class="hint">Your engine plays on Lichess through a <b>Bot account</b>. Create an API token with the <i>bot:play</i>, <i>challenge:read</i> and <i>challenge:write</i> permissions while signed in to that account. <a href="#" id="ls-token-link">Create a token on Lichess</a></p>
+        <h3 class="set-group">Bot account</h3>
         <div class="set-card">
         <label class="row" id="ls-account-row" hidden title="The Lichess account your engine plays as. Each saved token is one account; switching while connected connects again as the other.">Account
           <span class="ls-token"><select id="ls-account"></select> <button type="button" class="small" id="ls-token-clear" title="Forget this account's token">Forget</button></span>
         </label>
         <label class="row"><span id="ls-token-label">API token</span>
-          <span class="ls-token"><input type="password" id="ls-token" spellcheck="false" autocomplete="off" placeholder="lip_…"></span>
+          <span class="ls-token"><input type="password" id="ls-token" spellcheck="false" autocomplete="off" placeholder="lip_…"> <button type="button" class="small" id="ls-token-add" title="Save this token now, as a bot account" disabled>Add</button></span>
         </label>
         <p class="hint" id="ls-token-note"></p>
         <label class="row">Engine <select id="ls-engine"></select></label>
@@ -1698,6 +1753,7 @@
   <script src="option-help.js"></script>
   <script src="games-search-data.js"></script>
   <script src="renderer.js"></script>
+  <script src="engine-manager.js"></script>
   <script src="engine-viz.js"></script>
   <script src="web-access.js"></script>
   <script src="voice-parse.js"></script>
@@ -1717,6 +1773,7 @@
   <script src="chat.js"></script>
   <script src="match-history.js"></script>
   <script src="players.js"></script>
+  <script src="bot-dock.js"></script>
   <script src="wac.js"></script>
   <script src="positions.js"></script>
   <script src="binpack.js"></script>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 54">
+  <defs>
+    <linearGradient id="body" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f2e4e0"/><stop offset="32%" stop-color="#fffafa"/><stop offset="72%" stop-color="#ebd9d6"/><stop offset="100%" stop-color="#ccb6b4"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffbcd4"/><stop offset="50%" stop-color="#f080a8"/><stop offset="100%" stop-color="#c9547e"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff2ba"/><stop offset="50%" stop-color="#e8b84e"/><stop offset="100%" stop-color="#a87920"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#body); stroke: #40262e; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+      .accent { fill: url(#accent); stroke: #5e2238; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+      .red { fill: #d9413a; stroke: #4f1614; stroke-width: 1.35; stroke-linejoin: round; }
+      .gold { fill: url(#gold); stroke: #573b0c; stroke-width: 1.25; stroke-linejoin: round; }
+      .line { fill: none; stroke: #7a4c5a; stroke-width: 1.15; stroke-linecap: round; }
+      .cleft { fill: none; stroke: #fff4f8; stroke-width: 2.1; stroke-linecap: round; }
+      .dot { fill: #40262e; }
+      .sh { fill: #26141a; opacity: 0.24; }
+    </style>
+  </defs>
+  
+    <ellipse class="sh" cx="22" cy="51.6" rx="17" ry="2.0"/>
+    <circle class="accent" cx="5.0" cy="14.4" r="2.8"/>
+    <circle class="accent" cx="13.0" cy="8.2" r="2.9"/>
+    <circle class="gold" cx="22" cy="5.6" r="3.2"/>
+    <circle class="accent" cx="31.0" cy="8.2" r="2.9"/>
+    <circle class="accent" cx="39.0" cy="14.4" r="2.8"/>
+    <path class="gold" d="M6.2 17.2l5.8 15.6h20.0l5.8-15.6-7.4 8.2-2.0-13.8-6.4 12.2-6.4-12.2-2.0 13.8-7.4-8.2Z"/>
+    <path class="body" d="M11.6 32.8h20.8c-.4 4.4-2.2 8.2-4.8 11.4H16.4c-2.6-3.2-4.4-7.0-4.8-11.4Z"/>
+    <rect class="accent" x="11.4" y="32.2" width="21.2" height="3.2" rx="1.4"/>
+    <rect class="body" x="7" y="44.2" width="30" height="6.0" rx="2.6"/>
+    <path class="line" d="M10.2 47.2h23.6"/>
+</svg>

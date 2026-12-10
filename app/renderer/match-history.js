@@ -70,7 +70,11 @@ function syncMatchHistory() {
   const box = $('#match-history');
   const on = matchHistoryWanted();
   box.hidden = !on;
-  mhFloat.set(on);
+  // Your engine's game on the board: a tab of the dock (bot-dock.js), not
+  // a window over the app.
+  const docked = window.botDocked?.() ?? false;
+  mhFloat.set(on && !docked);
+  window.syncBotDock?.();
   // Each time your engine starts playing again it comes back, open.
   if (on && !mhWas) mhFloat.reopen();
   mhWas = on;

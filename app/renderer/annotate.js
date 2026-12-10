@@ -2,9 +2,9 @@
 // Annotating a game: marks on a move (! ? !! ?? !? ?!), an evaluation of
 // the position (= ⩲ ± +− …), and a comment, for the move shown — in the
 // game or in a variation. Variations are made by playing moves on the
-// board. Save writes it all into the game's PGN file; a game that is not in
-// a file is saved as a new one. Annotations in a file come back when the
-// game is opened.
+// board. It is all saved into the game's PGN file by itself, as it changes;
+// a game in no file is added to the game database. Annotations in a file
+// come back when the game is opened.
 
 const an = { open: false, loadedFor: null };
 try { an.open = localStorage.getItem('annotate') === '1'; } catch { /* ignore */ }
@@ -73,21 +73,19 @@ function renderAnnotate() {
   const box2 = $('#an-comment');
   if (box2.value !== (a?.comment ?? '')) box2.value = a?.comment ?? '';
   box2.placeholder = t.move ? 'Comment on this move' : 'Comment before the first move';
-  const save = $('#an-save');
-  // Saved by itself where the game has a file; Save as… where it has none.
-  const nowhere = anSave.none === state.game || (!annInFile() && !(anSave.game === state.game && anSave.file));
+  // Saved by itself: where it is, or why it could not be.
+  const status = $('#an-save');
   const file = annInFile() ? state.source : anSave.game === state.game ? anSave.file : '';
-  // Lines only tried on the board are not saved by themselves: Save keeps them.
-  const loose = Boolean(notes.loose);
-  // Short labels: the file's name is in the tooltip.
-  save.textContent = anSave.busy ? 'Saving…' : nowhere ? 'Save as…' : notes.dirty || loose ? 'Save' : 'Saved';
-  save.disabled = anSave.busy || (!nowhere && !notes.dirty && !loose);
-  save.classList.toggle('primary', notes.dirty && nowhere);
-  save.title = nowhere ? 'This game is in no open PGN file: choose a file to save it with its annotations'
-    : anSave.error ? `The last save did not work: ${anSave.error}`
-      : loose ? `The lines you have tried on the board are not saved by themselves: save them into ${file} with the game`
-        : notes.dirty ? `Save the annotations into ${file} now (they are saved by themselves a moment after they change)`
-          : `Everything is saved in ${file}. Comments and marks are saved by themselves, a moment after they change`;
+  const pending = notes.dirty || anSave.busy;
+  status.classList.toggle('error', Boolean(anSave.error) || (notes.dirty && anSave.none === state.game));
+  status.textContent = anSave.error ? 'Not saved'
+    : notes.dirty && anSave.none === state.game ? 'Not saved'
+      : pending ? (annSavable() ? 'Saving…' : 'Saved when the game ends')
+        : file ? 'Saved' : '';
+  status.title = anSave.error ? `The last save did not work: ${anSave.error}`
+    : notes.dirty && anSave.none === state.game ? 'There is no game database to save this game into: choose one in Settings'
+      : pending && !annSavable() ? 'Annotations are written into the game\'s PGN once the game is over'
+        : file ? `Saved in ${file}. Comments, marks and variations are saved by themselves as they change` : '';
   renderAiButton();
   $('#an-note').textContent = exploring()
     ? 'Play a move on the board to add a variation.'
@@ -104,7 +102,14 @@ $('#btn-annotate').onclick = () => {
 
 $('#an-comment').addEventListener('input', (e) => {
   const text = e.target.value.replace(/[{}]/g, '');
+  anSave.typing = true; // saved when typing pauses, not at every key
   annChange((a) => { a.comment = text.trim() ? text : ''; a.auto = false; a.ai = false; }); // yours now, not the computer's
+});
+// Leaving the comment saves it at once (before, say, another game is opened).
+$('#an-comment').addEventListener('blur', () => {
+  if (!anSave.typing) return;
+  anSave.typing = false;
+  if (notes?.dirty && annSavable() && anSave.none !== state.game) saveAnnotations();
 });
 // Typing stays in the box: arrows and letters are not shortcuts here.
 $('#an-comment').addEventListener('keydown', (e) => {
@@ -112,18 +117,19 @@ $('#an-comment').addEventListener('keydown', (e) => {
   e.stopPropagation();
 });
 
-// Saving: annotations are written into the game's PGN by themselves, a
-// moment after they change. "The game's PGN" is the file it was opened
-// from, or, for a game played or watched here, its entry in the open file
-// (the game database it was added to when it ended). A game that is in no
-// open file has nowhere to be saved to until you choose one (Save as…).
-const anSave = { timer: null, busy: false, again: false, none: null, file: '', at: 0, error: '' };
-const AN_SAVE_DELAY = 1200; // ms after the last change
+// Saving: annotations are written into the game's PGN by themselves, as
+// they change. "The game's PGN" is the file it was opened from, or, for a
+// game played or watched here, its entry in the open file or the game
+// database (where it was added when it ended); a game in no file at all is
+// added to the game database. Nothing waits for a Save button.
+const anSave = { timer: null, busy: false, again: false, none: null, file: '', at: 0, error: '', typing: false };
+const AN_SAVE_DELAY = 250; // ms after the last change, so a burst of changes is one write
+const AN_TYPING_DELAY = 1200; // ms after the last key typed in the comment
 
 // Could it be in a file at all right now: not while it is being played.
 const annSavable = () => Boolean(state?.players && !state.active && !state.external?.live && state.moves?.length && !puzzleView);
 
-async function saveAnnotations({ quiet = true } = {}) {
+async function saveAnnotations() {
   if (anSave.busy) { anSave.again = true; return false; }
   clearTimeout(anSave.timer);
   anSave.timer = null;
@@ -133,32 +139,26 @@ async function saveAnnotations({ quiet = true } = {}) {
   renderAnnotate();
   let ok = false;
   try {
-    // By itself, only what is the game's to keep; by hand, every line there is.
-    const r = await api.backend('pgnAnnotate', { annotations: pgnAnnotations({ kept: quiet }) ?? {} });
+    const r = await api.backend('pgnAnnotate', { annotations: pgnAnnotations() ?? {} });
     if (state?.game === game) {
       notes.dirty = false;
       window.reviewSaved?.();
-      if (!quiet) {
-        // Saved by hand: the lines on the board are the game's now.
-        const keepAll = (n) => { n.keep = true; n.children.forEach(keepAll); };
-        for (const lines of tree.branches.values()) lines.forEach(keepAll);
-        notes.loose = false;
-      }
+      // The lines on the board are the game's now.
+      const keepAll = (n) => { n.keep = true; n.children.forEach(keepAll); };
+      for (const lines of tree.branches.values()) lines.forEach(keepAll);
       Object.assign(anSave, { none: null, file: r?.file ?? state.source ?? '', at: Date.now(), error: '', game });
-      if (!quiet) setStatus(`Saved the annotations to ${anSave.file}`);
     }
     ok = true;
   } catch (err) {
     const msg = errorText(err);
     if (/not in the open PGN file|no PGN file is open/i.test(msg)) {
-      // Nowhere to save it: not asked again for this game until a file changes.
+      // No game database to add it to: not tried again for this game until
+      // a file changes.
       anSave.none = game;
       anSave.error = '';
-      if (!quiet) { await exportPgn(); notes.dirty = false; }
     } else {
       anSave.error = msg;
-      if (!quiet) setStatus('Could not save the annotations: ' + msg);
-      else if (typeof notify === 'function') notify(msg, { title: 'The annotations could not be saved' });
+      if (typeof notify === 'function') notify(msg, { title: 'The annotations could not be saved' });
     }
   }
   anSave.busy = false;
@@ -168,7 +168,7 @@ async function saveAnnotations({ quiet = true } = {}) {
 }
 
 // Called whenever the moves are drawn (every change of an annotation
-// draws them): a change waiting to be saved is saved shortly after.
+// draws them): a change waiting to be saved is saved straight after.
 // retry: a file has changed, so a game with nowhere to go may have one now.
 function autosaveAnnotations(retry = false) {
   if (!state) return;
@@ -176,13 +176,11 @@ function autosaveAnnotations(retry = false) {
   if (!notes.dirty || anSave.none === state.game || !annSavable()) return;
   if (anSave.busy) { anSave.again = true; return; }
   clearTimeout(anSave.timer);
-  anSave.timer = setTimeout(() => saveAnnotations(), AN_SAVE_DELAY);
+  anSave.timer = setTimeout(() => saveAnnotations(), anSave.typing ? AN_TYPING_DELAY : AN_SAVE_DELAY);
 }
 window.autosaveAnnotations = autosaveAnnotations;
 // Nothing is left unsaved when the window goes.
-window.addEventListener('beforeunload', () => { if (notes?.dirty && anSave.timer) saveAnnotations(); });
-
-$('#an-save').onclick = () => saveAnnotations({ quiet: false });
+window.addEventListener('beforeunload', () => { if (notes?.dirty) saveAnnotations(); });
 
 window.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog:modal') || !state || e.ctrlKey || e.metaKey || e.altKey) return;

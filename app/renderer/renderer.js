@@ -61,7 +61,13 @@ function setTheme(name, { save = true } = {}) {
   if (!name) return;
   theme = name;
   themeElement(document.documentElement, name);
-  sounds.setVoice({ cyberpunk: 'synth', dusk: 'arcade' }[name] ?? 'wood');
+  sounds.setVoice({
+    cyberpunk: 'synth',
+    dusk: 'arcade',
+    'mystical-forest': 'forest',
+    'sakura-shrine': 'sakura',
+    'clockwork-steampunk': 'steampunk',
+  }[name] ?? 'wood');
   if (save) {
     try { localStorage.setItem('theme', name); } catch { /* storage unavailable */ }
   }
@@ -711,6 +717,29 @@ function flyCaptured(piece, col, row) {
   const place = places.at(-1);
   const board = boardEl.getBoundingClientRect();
   if (!place || !board.width || !kind) return false;
+  // When 3D mode is active, the 3D piece itself floats with a dying effect
+  // and flies into this captured slot; keep the slot hidden until it lands.
+  if (window.board3d?.active && window.board3d.registerCaptureSlot) {
+    const flight = { captor, type, place };
+    capFlights.add(flight);
+    place.style.visibility = 'hidden';
+    let landed = false;
+    const land = () => {
+      if (landed) return;
+      landed = true;
+      flight.place.style.visibility = '';
+      capFlights.delete(flight);
+      try {
+        flight.place.animate([
+          { transform: 'scale(1.6)', opacity: 0.35 },
+          { transform: 'scale(1)', opacity: 1 },
+        ], { duration: 240, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+      } catch { /* animations unavailable */ }
+    };
+    window.board3d.registerCaptureSlot(piece, place, land);
+    setTimeout(land, 2600);
+    return true;
+  }
   const size = board.width / 8;
   const flyer = pieceImage(type, white);
   flyer.className = 'cap-flyer';
@@ -1452,9 +1481,9 @@ async function explore(uci) {
     ply: (parent ? parent.ply : base) + 1 };
   siblings.push(node);
   if (!parent) tree.branches.set(base, siblings);
-  // A line tried on the board is not saved by itself: it waits for Save
-  // (or for a comment or mark on one of its moves, which keeps it).
-  notes.loose = true;
+  // A line played on the board is part of the game's annotations: saved
+  // with it by itself.
+  notes.dirty = true;
   goNode(node);
 }
 
@@ -1495,7 +1524,7 @@ function deleteLine(node) {
   const i = list?.indexOf(node) ?? -1;
   if (i < 0) return;
   list.splice(i, 1);
-  notes.loose = true; // a line taken off: written at the next save
+  notes.dirty = true; // a line taken off: saved by itself
   if (!node.parent && !list.length) tree.branches.delete(node.base);
   // Leave the line if we are in it.
   for (let n = varNode; n; n = n.parent) {
@@ -1827,7 +1856,6 @@ function renderEngineHead(side) {
     if (info?.depth) $('b', badge).textContent = info.depth;
     badge.title = info?.depth ? `The search has reached depth ${info.depth}${info.pondering ? ", on its opponent's time" : ''}` : '';
   }
-  if ($(`#engine-${side}`).classList.contains('float-hidden')) syncEnginePill();
   stats.hidden = stopped;
   stats.textContent = info
     ? [info.pondering ? 'pondering' : '', info.nodes ? `${formatCount(info.nodes)} nodes` : '',
@@ -1844,166 +1872,6 @@ function engineStopped() {
   return Boolean(state && !state.active && !state.external?.live);
 }
 
-// While your engine's Lichess game is on the board, its window leaves the
-// side panel and floats over the app: drag it by its header, fold it down
-// to the header with the arrow (or a double-click). Where it is and whether
-// it is folded are remembered.
-const engineFloat = (() => { try { return JSON.parse(localStorage.getItem('engineFloat')) || {}; } catch { return {}; } })();
-function saveEngineFloat() {
-  try { localStorage.setItem('engineFloat', JSON.stringify(engineFloat)); } catch { /* not kept */ }
-}
-
-// Puts the window where it was left (bottom right at first), inside the app.
-function placeEngineFloat(panel) {
-  const m = 8;
-  // The size it was dragged to, as far as the app's window allows.
-  const sized = engineFloat.w > 0 && engineFloat.h > 0;
-  const folded = panel.classList.contains('folded');
-  panel.classList.toggle('sized', sized && !folded);
-  panel.style.width = sized ? Math.round(Math.max(220, Math.min(window.innerWidth - 2 * m, engineFloat.w))) + 'px' : '';
-  panel.style.height = sized && !folded ? Math.round(Math.max(110, Math.min(window.innerHeight - 2 * m, engineFloat.h))) + 'px' : '';
-  const r = panel.getBoundingClientRect();
-  const fit = (v, size, room) => Math.round(Math.max(m, Math.min(room - size - m, v ?? room - size - 2 * m)));
-  panel.style.left = fit(engineFloat.x, r.width, window.innerWidth) + 'px';
-  panel.style.top = fit(engineFloat.y, r.height, window.innerHeight) + 'px';
-}
-
-// The floating window hidden: a button at the bottom right, with the depth
-// the search is at, brings it back.
-function syncEnginePill() {
-  const pill = $('#engine-pill');
-  const panel = document.querySelector('.engine.floating.float-hidden');
-  pill.hidden = !panel;
-  if (!panel) return;
-  const side = panel.id.replace('engine-', '');
-  const depth = engineInfo[side]?.depth;
-  $('.pill-name', pill).textContent = state.players?.[side]?.name ?? 'Engine';
-  $('.pill-depth', pill).hidden = !depth;
-  if (depth) $('.pill-depth b', pill).textContent = depth;
-}
-function hideEngineFloat(hidden) {
-  engineFloat.hidden = Boolean(hidden);
-  saveEngineFloat();
-  renderEngineInfo();
-}
-$('#engine-pill').onclick = () => hideEngineFloat(false);
-
-function foldEngineFloat(panel, folded) {
-  engineFloat.folded = Boolean(folded);
-  saveEngineFloat();
-  floatEngine(panel, true);
-}
-
-function floatEngine(panel, on) {
-  if (on !== panel.classList.contains('floating')) {
-    panel.classList.toggle('floating', on);
-    if (on) document.body.append(panel);
-    else {
-      $('#info').insertBefore(panel, $('#chat'));
-      panel.classList.remove('folded', 'sized', 'float-hidden');
-      for (const k of ['left', 'top', 'width', 'height']) panel.style[k] = '';
-    }
-  }
-  if (!on) return;
-  const head = $('.head', panel);
-  const toggle = $('.float-toggle', panel);
-  if (!head.dataset.floatWired) {
-    head.dataset.floatWired = '1';
-    toggle.onclick = () => foldEngineFloat(panel, !engineFloat.folded);
-    toggle.addEventListener('pointerdown', (e) => e.stopPropagation());
-    const close = $('.float-close', panel);
-    close.onclick = () => hideEngineFloat(true);
-    close.addEventListener('pointerdown', (e) => e.stopPropagation());
-    head.addEventListener('dblclick', (e) => {
-      if (panel.classList.contains('floating') && !e.target.closest('button')) foldEngineFloat(panel, !engineFloat.folded);
-    });
-    head.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !panel.classList.contains('floating')) return;
-      e.preventDefault();
-      const r = panel.getBoundingClientRect();
-      const dx = e.clientX - r.left;
-      const dy = e.clientY - r.top;
-      try { head.setPointerCapture(e.pointerId); } catch { /* not a real pointer */ }
-      panel.classList.add('dragging');
-      const move = (ev) => {
-        engineFloat.x = ev.clientX - dx;
-        engineFloat.y = ev.clientY - dy;
-        placeEngineFloat(panel);
-      };
-      const up = () => {
-        try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-        panel.classList.remove('dragging');
-        head.removeEventListener('pointermove', move);
-        head.removeEventListener('pointerup', up);
-        head.removeEventListener('pointercancel', up);
-        // Kept as it ended up: inside the window.
-        engineFloat.x = parseFloat(panel.style.left);
-        engineFloat.y = parseFloat(panel.style.top);
-        saveEngineFloat();
-      };
-      head.addEventListener('pointermove', move);
-      head.addEventListener('pointerup', up);
-      head.addEventListener('pointercancel', up);
-    });
-  }
-  if (!$('.float-grip', panel)) {
-    // The corner to drag the window's size by; a double-click gives it its
-    // own size back.
-    const grip = el('div', { className: 'float-grip', title: 'Drag to resize · double-click to reset' });
-    panel.append(grip);
-    grip.addEventListener('dblclick', () => {
-      delete engineFloat.w;
-      delete engineFloat.h;
-      saveEngineFloat();
-      placeEngineFloat(panel);
-    });
-    grip.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      const r = panel.getBoundingClientRect();
-      const dw = r.width - e.clientX;
-      const dh = r.height - e.clientY;
-      // The corner moves; the window's top left stays where it is.
-      engineFloat.x = r.left;
-      engineFloat.y = r.top;
-      try { grip.setPointerCapture(e.pointerId); } catch { /* not a real pointer */ }
-      panel.classList.add('resizing');
-      const move = (ev) => {
-        engineFloat.w = Math.max(220, Math.min(ev.clientX + dw, window.innerWidth - 8 - r.left));
-        engineFloat.h = Math.max(110, Math.min(ev.clientY + dh, window.innerHeight - 8 - r.top));
-        placeEngineFloat(panel);
-      };
-      const up = () => {
-        try { grip.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-        panel.classList.remove('resizing');
-        grip.removeEventListener('pointermove', move);
-        grip.removeEventListener('pointerup', up);
-        grip.removeEventListener('pointercancel', up);
-        if (engineFloat.w > 0) {
-          engineFloat.w = parseFloat(panel.style.width);
-          engineFloat.h = parseFloat(panel.style.height);
-        }
-        saveEngineFloat();
-      };
-      grip.addEventListener('pointermove', move);
-      grip.addEventListener('pointerup', up);
-      grip.addEventListener('pointercancel', up);
-    });
-  }
-  panel.classList.toggle('float-hidden', Boolean(engineFloat.hidden));
-  const folded = Boolean(engineFloat.folded);
-  panel.classList.toggle('folded', folded);
-  toggle.textContent = folded ? '▸' : '▾';
-  toggle.title = folded ? 'Show the engine\'s lines' : 'Fold the window down to this bar';
-  toggle.setAttribute('aria-label', toggle.title);
-  toggle.setAttribute('aria-expanded', String(!folded));
-  head.title = 'Drag to move · double-click to fold';
-  placeEngineFloat(panel);
-}
-window.addEventListener('resize', () => {
-  for (const panel of document.querySelectorAll('.engine.floating')) placeEngineFloat(panel);
-});
-
 // An engine's window, in the manner of the Analysis window: a header (who,
 // how deep, how fast), then one row per move it searched, newest first: the
 // score, and the line it had in mind. Rows keep to one line; a click wraps one.
@@ -2012,7 +1880,7 @@ function renderEngineInfo() {
     const panel = $(`#engine-${side}`);
     const player = state.players?.[side];
     panel.hidden = !player || player.type !== 'engine';
-    if (panel.hidden) { floatEngine(panel, false); continue; }
+    if (panel.hidden) continue;
     if (!panel.firstChild) {
       panel.append(
         el('div', { className: 'head' }, [
@@ -2021,8 +1889,6 @@ function renderEngineInfo() {
           el('span', { className: 'engine-stopped', hidden: true, textContent: 'Stopped', title: 'The game is over: the engine is not searching' }),
           el('span', { className: 'depth-badge', hidden: true }, [el('small', { textContent: 'Depth' }), el('b')]),
           el('span', { className: 'stats' }),
-          el('button', { type: 'button', className: 'float-toggle' }),
-          el('button', { type: 'button', className: 'float-toggle float-close', textContent: '✕', title: 'Hide the engine window (a button at the bottom right brings it back)', ariaLabel: 'Hide the engine window' }),
         ]),
         el('div', { className: 'engine-sum', hidden: true }),
         el('div', { className: 'wdl-sum engine-wdl', hidden: true }),
@@ -2036,8 +1902,6 @@ function renderEngineInfo() {
     $('.engine-name', panel).textContent = player.name;
     $('.engine-name', panel).title = player.name;
     renderEngineHead(side);
-    // Your engine's Lichess game: its window floats over the app.
-    floatEngine(panel, state.external?.kind === 'bot');
 
     const log = engineLog[side] ?? [];
     // Its latest win/draw/loss chances, for the move it searched last.
@@ -2119,10 +1983,7 @@ function renderEngineInfo() {
     }
     // The visualizer's button, and its scene when it is on.
     window.engineViz?.sync(side, panel);
-    // Its rows have changed its height: keep the floating window in view.
-    if (panel.classList.contains('floating')) placeEngineFloat(panel);
   }
-  syncEnginePill();
 }
 
 // ---------------------------------------------------------------------------
@@ -2139,14 +2000,24 @@ function saveLayout() {
 
 const workspace = $('.workspace');
 const infoSplit = $('#split-info');
-const isStacked = () => getComputedStyle(workspace).gridTemplateColumns.trim().split(/\s+/).length < 3;
+// Your engine's game, with the moves open: the engine on top, the handle
+// under it sharing the height with the moves and the dock (style.css).
+const botLayout = () => workspace.classList.contains('botwatch') && (workspace.dataset.tab || 'moves') === 'moves';
+const isStacked = () => botLayout() || getComputedStyle(workspace).gridTemplateColumns.trim().split(/\s+/).length < 3;
+// The height under the handle: your engine's game keeps its own.
+const heightKey = () => (botLayout() ? 'botEngineH' : 'infoH');
+
+// Which width the handle between the columns sets: the moves', or the
+// other tabs'.
+function leftKey() {
+  return (workspace.dataset.tab || 'moves') === 'moves' ? 'movesW' : 'paneW';
+}
 
 function applyLayout() {
-  const tab = workspace.dataset.tab || 'moves';
-  const left = layout[tab === 'moves' ? 'movesW' : 'paneW'];
+  const left = layout[leftKey()];
   if (left) workspace.style.setProperty('--left', left + 'px');
   else workspace.style.removeProperty('--left');
-  if (layout.infoH) workspace.style.setProperty('--info-h', layout.infoH + 'px');
+  if (layout[heightKey()]) workspace.style.setProperty('--info-h', layout[heightKey()] + 'px');
   else workspace.style.removeProperty('--info-h');
   for (const panel of document.querySelectorAll('.resizable')) {
     const h = layout.panels?.[panel.dataset.size];
@@ -2269,14 +2140,14 @@ function dragHandle(handle, axis, onStart, onMove, onEnd) {
 dragHandle(infoSplit, () => (isStacked() ? 'y' : 'x'), () => {}, (e) => {
   const r = workspace.getBoundingClientRect();
   if (isStacked()) {
-    layout.infoH = Math.round(Math.max(96, Math.min(r.height - 100, r.bottom - e.clientY)));
+    layout[heightKey()] = Math.round(Math.max(96, Math.min(r.height - 100, r.bottom - e.clientY)));
   } else {
-    layout[workspace.dataset.tab === 'moves' ? 'movesW' : 'paneW'] = Math.round(Math.max(200, Math.min(r.width - 200, e.clientX - r.left)));
+    layout[leftKey()] = Math.round(Math.max(200, Math.min(r.width - 200, e.clientX - r.left)));
   }
   applyLayout();
 }, saveLayout);
 infoSplit.addEventListener('dblclick', () => {
-  delete layout[isStacked() ? 'infoH' : workspace.dataset.tab === 'moves' ? 'movesW' : 'paneW'];
+  delete layout[isStacked() ? heightKey() : leftKey()];
   applyLayout();
   saveLayout();
 });
@@ -2786,13 +2657,6 @@ function applyState(next) {
   if (newGame && next.loaded && next.moves.length > 1) viewPly = 1;
   if (newGame) { engineInfo = {}; engineStrings = {}; engineLog = {}; engineSearch = {}; engineScores = []; engineLineOpen = {}; ponderHitsShown.clear(); }
   else if (next.moves.length < (prev?.moves.length ?? 0)) engineScores.length = next.moves.length + 1; // takeback
-  // Your engine's next Lichess game brings its window back, open, however
-  // it was left (hidden, or folded down to its header).
-  if (newGame && next.external?.kind === 'bot' && next.external.live && (engineFloat.hidden || engineFloat.folded)) {
-    engineFloat.hidden = false;
-    engineFloat.folded = false;
-    saveEngineFloat();
-  }
   // A Lichess game is shown from your engine's side.
   if (newGame && next.external) flipped = next.external.side === 'black';
   if (prev) playStateSounds(prev, next, newGame);
@@ -2877,7 +2741,14 @@ api.onEvent((event, data) => {
     if (data.hasEval && data.ply != null) {
       const name = state?.players?.[data.side]?.name ?? '';
       engineScores[data.ply + 1] = { cp: data.cp, mate: data.mate, isMate: data.isMate, depth: data.depth, wdl: data.wdl ?? null, name };
+      // The score is an annotation of the move: saved into the game's PGN
+      // (at once when its move is played and the game has a file; a game
+      // still being played is written when it is added to the database).
+      notes.dirty = true;
     }
+    if (data.played && data.ply != null && engineScores[data.ply + 1] && notes.dirty
+      && typeof saveAnnotations === 'function' && annSavable() && anSave.none !== state.game) saveAnnotations();
+    else if (data.hasEval) window.autosaveAnnotations?.();
     if (data.depth) logEngineInfo(data);
     else if (data.ponderHit) {
       // A hit answered at once, with no line of its own: its row is marked.
@@ -2899,6 +2770,7 @@ api.onEvent((event, data) => {
     // Only results for the position we asked about count.
     if (analysis.on && !analysis.held && data.fen === analysis.sentFen) {
       analysis.data = data;
+      if (data.state === 'running' && data.lines?.length) analysis.last = data;
       renderAnalysis();
     }
   } else if (event === 'pgnProgress') {
@@ -3070,11 +2942,18 @@ for (const btn of document.querySelectorAll('.player .abort')) {
     if (state?.active && await confirmDialog('Abort the game? It ends without a result.', 'Abort game')) command('abort');
   };
 }
+// A playing engine's score as a PGN [%eval] (White's view).
+function engineEvalCmd(e) {
+  if (!e) return '';
+  if (e.isMate) return e.mate ? `[%eval #${e.mate}]` : '';
+  return Number.isFinite(e.cp) ? `[%eval ${(e.cp / 100).toFixed(2)}]` : '';
+}
+
 // The analysis to save with the game, in Lichess's PGN form: the
 // evaluation after each move as [%eval], ?! ? ?? with a comment naming the
 // better move, and the side variations.
-// kept: for a save made by itself, which leaves out the lines you have only
-// tried on the board (Save, Copy and Save… write them all).
+// kept: only the lines that are the game's to keep (every save now writes
+// them all, so nothing asks for this at present).
 function pgnAnnotations({ kept = false } = {}) {
   if (!state?.moves) return null;
   const ann = { nags: {}, comments: {}, variations: {} };
@@ -3115,9 +2994,12 @@ function pgnAnnotations({ kept = false } = {}) {
     // The evaluation saved is the one shown: this analysis's, in place of
     // one the game carried (from its file, perhaps an earlier analysis).
     const cmds = it?.ev ? (a?.cmds ?? '').replace(/\[%eval[^\]]*\]/g, '').replace(/\s+/g, ' ').trim() : a?.cmds;
+    // Else the playing engine's own score for its move, where the game has
+    // no [%eval] for it already (from its file).
+    const own = !it?.ev && !/\[%eval/.test(cmds ?? '') ? engineEvalCmd(engineScores[ply]) : '';
     // "[%ai]" marks a comment as the AI's in the file, so that it is known
     // as such when the game is opened again (PGN readers pass over such tags).
-    const text = [cmds, a?.ai && a.comment ? '[%ai]' : '', ...ours, it?.ev, comment].filter(Boolean).join(' ').trim();
+    const text = [cmds, a?.ai && a.comment ? '[%ai]' : '', ...ours, it?.ev || own, comment].filter(Boolean).join(' ').trim();
     if (text) ann.comments[ply] = text;
   }
   if (notes.before?.comment) ann.before = `${notes.before.ai ? '[%ai] ' : ''}${notes.before.comment}`;
@@ -3131,7 +3013,7 @@ function pgnAnnotations({ kept = false } = {}) {
     if (p < state.moves.length) ann.variations[p + 1] = text;
     else ann.after = `Analysis: ${lines.map((l) => lineText(l, kept)).join('; ')}`;
   }
-  const empty = !review && !anyLine && !notes.moves.size && !notes.before?.comment;
+  const empty = !review && !anyLine && !notes.moves.size && !notes.before?.comment && !Object.keys(ann.comments).length;
   return empty ? null : ann;
 }
 
@@ -3814,7 +3696,60 @@ const slots = [...document.querySelectorAll('#dlg-new fieldset[data-slot]')].map
   name: $('.human-name', box),
   engine: $('.engine-select', box),
   tc: createTimeControlEditor($('.tc', box)),
+  strength: {
+    box: $('.strength', box), on: $('.strength-limit', box), range: $('.strength-elo', box), out: $('.strength-value', box),
+    min: $('.strength-min', box), max: $('.strength-max', box), info: null, token: null, saved: null,
+  },
 }));
+
+// An engine that can play weaker (UCI_LimitStrength and UCI_Elo): a slider
+// for the Elo it plays at, under its name.
+function engineStrengthOptions(list) {
+  const limit = list?.find((o) => /^uci_limitstrength$/i.test(o.name) && o.type === 'check');
+  const elo = list?.find((o) => /^uci_elo$/i.test(o.name) && o.type === 'spin');
+  return limit && elo && elo.min != null && elo.max != null && elo.max > elo.min ? { limit, elo } : null;
+}
+function showStrength(slot) {
+  const st = slot.strength;
+  st.out.textContent = st.on.checked ? `${st.range.value} Elo` : 'Full strength';
+  st.range.disabled = !st.on.checked;
+  st.box.classList.toggle('off', !st.on.checked);
+  const pct = ((st.range.value - st.range.min) / Math.max(1, st.range.max - st.range.min)) * 100;
+  st.range.style.setProperty('--fill', `${pct}%`);
+}
+async function updateStrength(slot, i) {
+  const st = slot.strength;
+  const engine = engines.find((e) => e.id === slot.engine.value);
+  const token = (st.token = {});
+  if (!slotIsEngine()[i] || !engine) { st.box.hidden = true; st.info = null; return; }
+  let list = null;
+  try { list = await window.engineUciOptions?.(engine); } catch { /* it does not start */ }
+  if (st.token !== token) return; // another engine was chosen meanwhile
+  const info = engineStrengthOptions(list);
+  const was = st.info && st.engineId === engine.id;
+  st.info = info;
+  st.engineId = engine.id;
+  st.box.hidden = !info;
+  if (!info || was) return;
+  const { elo, limit } = info;
+  const span = elo.max - elo.min;
+  st.range.min = elo.min;
+  st.range.max = elo.max;
+  st.range.step = span >= 1000 ? 10 : 1;
+  st.min.textContent = elo.min;
+  st.max.textContent = elo.max;
+  // The engine's own settings first; what was chosen for it last time over them.
+  const saved = st.saved?.engineId === engine.id ? st.saved : null;
+  const own = engine.options ?? {};
+  st.range.value = saved?.elo ?? own[elo.name] ?? elo.default ?? Math.round((elo.min + elo.max) / 2);
+  st.on.checked = saved ? !!saved.on : String(own[limit.name] ?? limit.default) === 'true';
+  showStrength(slot);
+}
+slots.forEach((slot, i) => {
+  slot.engine.addEventListener('change', () => updateStrength(slot, i));
+  slot.strength.on.onchange = () => { showStrength(slot); if (slot.strength.on.checked) slot.strength.range.focus(); };
+  slot.strength.range.oninput = () => showStrength(slot);
+});
 const sharedTc = createTimeControlEditor($('#shared-tc'));
 
 const mode = () => $('input[name="mode"]:checked').value;
@@ -3836,6 +3771,7 @@ function syncNewDialog() {
     $('.who-engine', slot.box).hidden = !isEngine[i];
     $('.tc', slot.box).hidden = same;
     slot.tc.setKinds(kindsFor(isEngine[i]));
+    updateStrength(slot, i);
   });
   $('#shared-tc-box').hidden = !same;
   // A shared control must suit both players.
@@ -3845,7 +3781,7 @@ function syncNewDialog() {
 function fillEngineSelects() {
   for (const slot of slots) {
     const current = slot.engine.value;
-    slot.engine.replaceChildren(...engines.map((e) => el('option', { value: e.id, textContent: e.name })));
+    slot.engine.replaceChildren(...engineOptionNodes());
     if (engines.some((e) => e.id === current)) slot.engine.value = current;
   }
   // The Tournament tab lists the engines too.
@@ -3860,7 +3796,10 @@ function saveSetup() {
     color: $('#human-color').value,
     same: $('#same-tc').checked,
     shared: sharedTc.snapshot(),
-    slots: slots.map((s) => ({ name: s.name.value, engine: s.engine.value, tc: s.tc.snapshot() })),
+    slots: slots.map((s) => ({
+      name: s.name.value, engine: s.engine.value, tc: s.tc.snapshot(),
+      strength: s.strength.info ? { engineId: s.strength.engineId, on: s.strength.on.checked, elo: Number(s.strength.range.value) } : s.strength.saved,
+    })),
   }));
 }
 
@@ -3879,7 +3818,9 @@ function loadSetup() {
     if (!s) return;
     slot.name.value = s.name || slot.name.value;
     if (engines.some((e) => e.id === s.engine)) slot.engine.value = s.engine;
+    slot.strength.saved = s.strength ?? null;
     slot.tc.set(s.tc);
+    updateStrength(slot, i);
   });
 }
 
@@ -3895,9 +3836,22 @@ function buildConfig() {
     }
     const engine = engines.find((e) => e.id === slot.engine.value);
     if (!engine) throw new Error('Choose an engine first (add one under Engines).');
+    // Its strength as set on the slider, for this game only.
+    const st = slot.strength;
+    let options = engine.options ?? {};
+    let name = engine.name;
+    if (st.info && st.engineId === engine.id && !st.box.hidden) {
+      const limited = st.on.checked;
+      options = { ...options, [st.info.limit.name]: limited ? 'true' : 'false' };
+      if (limited) {
+        options[st.info.elo.name] = String(st.range.value);
+        name = `${engine.name} (${st.range.value})`;
+      }
+      st.saved = { engineId: engine.id, on: limited, elo: Number(st.range.value) };
+    }
     return {
-      type: 'engine', name: engine.name, enginePath: engine.path,
-      engineArgs: engine.args ?? [], options: engine.options ?? {}, timeControl,
+      type: 'engine', name, enginePath: engine.path,
+      engineArgs: engine.args ?? [], options, timeControl,
     };
   });
   let humanIsBlack = false;
@@ -3989,11 +3943,69 @@ function joinArgs(args) {
   return (args ?? []).map((a) => (a === '' || /[\s"'\\]/.test(a) ? `"${a.replace(/(["\\])/g, '\\$1')}"` : a)).join(' ');
 }
 
-// The engine manager: a dense list on the left (sorted by name, with a
-// search box, arrow keys to move) and the chosen engine's details on the
-// right, so twenty engines and more stay easy to find and edit.
+// The engine manager. Engines sit in groups you name (Stockfish, Testing,
+// Weak bots, …): a searchable list of folding groups on the left, the chosen
+// engine's details on the right. A variant is a clone of an engine with its
+// own name, options and command line; it is listed under the one it came
+// from. Drag an engine onto a group to move it there; right-click for more.
 let engineSel = null;
-const engineSort = (a, b) => (!!b.builtin - !!a.builtin) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const nameSort = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const engineSort = (a, b) => (!!b.builtin - !!a.builtin) || nameSort(a.name, b.name);
+const GROUP_NONE = 'Ungrouped';
+const GROUP_BUILTIN = 'Built-in';
+const engineGroupOf = (e) => e.group || (e.builtin ? GROUP_BUILTIN : GROUP_NONE);
+
+// What the list remembers beyond engines.json: folded groups, and groups
+// made here that have no engine yet.
+function engineMeta() {
+  let meta;
+  try { meta = JSON.parse(localStorage.getItem('engineGroups')); } catch { /* ignore */ }
+  return {
+    collapsed: meta?.collapsed ?? {}, extra: Array.isArray(meta?.extra) ? meta.extra : [],
+    colors: meta?.colors ?? {}, starred: Array.isArray(meta?.starred) ? meta.starred : [],
+    view: meta?.view === 'cards' ? 'cards' : 'list', sort: meta?.sort ?? 'name',
+  };
+}
+function saveEngineMeta(meta) { localStorage.setItem('engineGroups', JSON.stringify(meta)); }
+
+// The groups in order: yours by name, then Ungrouped, then Built-in.
+function engineGroupNames() {
+  const names = new Set([...engines.map(engineGroupOf), ...engineMeta().extra]);
+  const rank = (g) => (g === GROUP_BUILTIN ? 2 : g === GROUP_NONE ? 1 : 0);
+  return [...names].sort((a, b) => rank(a) - rank(b) || nameSort(a, b));
+}
+
+// One group's engines, each followed by its variants (indented by depth).
+function engineTree(list) {
+  const ids = new Set(list.map((e) => e.id));
+  const kids = new Map();
+  for (const e of list) {
+    const key = e.parent && ids.has(e.parent) ? e.parent : '';
+    if (!kids.has(key)) kids.set(key, []);
+    kids.get(key).push(e);
+  }
+  const out = [];
+  const walk = (key, depth) => {
+    for (const e of (kids.get(key) ?? []).sort(engineSort)) {
+      out.push({ engine: e, depth: Math.min(depth, 3) });
+      if (depth < 8) walk(e.id, depth + 1);
+    }
+  };
+  walk('', 0);
+  return out;
+}
+
+// <option>s for an engine <select>, in <optgroup>s once there is more than one group.
+function engineOptionNodes() {
+  const groups = engineGroupNames().filter((g) => engines.some((e) => engineGroupOf(e) === g));
+  const option = ({ engine, depth }) => el('option', { value: engine.id, textContent: `${depth ? ' '.repeat(depth) + '↳ ' : ''}${engine.name}` });
+  if (groups.length < 2) return engineTree(engines).map(option);
+  return groups.map((g) => {
+    const box = el('optgroup', { label: g });
+    box.append(...engineTree(engines.filter((e) => engineGroupOf(e) === g)).map(option));
+    return box;
+  });
+}
 
 function engineUses(engine) {
   const uses = [];
@@ -4002,195 +4014,9 @@ function engineUses(engine) {
   return uses;
 }
 
-function engineShown() {
-  const query = $('#engine-filter').value.trim().toLowerCase();
-  const words = query.split(/\s+/).filter(Boolean);
-  return engines.filter((e) => {
-    const text = `${e.name} ${e.path ?? ''} ${(e.args ?? []).join(' ')}`.toLowerCase();
-    return words.every((w) => text.includes(w));
-  }).sort(engineSort);
-}
-
-function renderEngineList() {
-  if (!engines.some((e) => e.id === engineSel)) engineSel = (engines.find((e) => e.id === analysisSettings().engineId) ?? [...engines].sort(engineSort)[0])?.id ?? null;
-  renderEngineItems();
-  renderEngineDetail();
-}
-
-function renderEngineItems() {
-  const shown = engineShown();
-  const query = $('#engine-filter').value.trim();
-  $('#engine-count').textContent = query ? `${shown.length} of ${engines.length}` : `${engines.length} engine${engines.length === 1 ? '' : 's'}`;
-  const items = shown.map((engine) => {
-    const uses = engineUses(engine);
-    const item = el('button', {
-      type: 'button', role: 'option', className: 'engine-item', tabIndex: engine.id === engineSel ? 0 : -1,
-      ariaSelected: String(engine.id === engineSel), title: engine.builtin ? engine.name : `${engine.name}\n${engine.path}`,
-    }, [
-      el('span', { className: 'engine-item-name', textContent: engine.name }),
-      ...(Object.keys(engine.options ?? {}).length || engine.args?.length ? [el('span', { className: 'engine-mark set', title: 'Options or a command line are set' })] : []),
-      ...(uses.length ? [el('span', { className: 'engine-mark use', title: `Used for ${uses.join(' and ')}` })] : []),
-    ]);
-    item.dataset.id = engine.id;
-    item.onclick = () => selectEngine(engine.id);
-    return item;
-  });
-  const list = $('#engine-list');
-  list.replaceChildren(...(items.length ? items : [el('p', { className: 'hint engine-none', textContent: engines.length ? 'No engine matches.' : 'No engines yet.' })]));
-}
-
-function selectEngine(id, { focus = true } = {}) {
-  engineSel = id;
-  for (const item of $('#engine-list').querySelectorAll('.engine-item')) {
-    const on = item.dataset.id === id;
-    item.ariaSelected = String(on);
-    item.tabIndex = on ? 0 : -1;
-    if (on) { item.scrollIntoView({ block: 'nearest' }); if (focus) item.focus(); }
-  }
-  renderEngineDetail();
-}
-
 function engineChanged() { fillEngineSelects(); fillAnalysisSettings(); }
 
-function renderEngineDetail() {
-  const box = $('#engine-detail');
-  const engine = engines.find((e) => e.id === engineSel);
-  if (!engine) { box.replaceChildren(el('p', { className: 'hint', textContent: 'Add an engine to see it here.' })); return; }
-
-  const name = el('input', { type: 'text', className: 'engine-detail-name', value: engine.name, maxLength: 60, ariaLabel: 'Name', spellcheck: false, readOnly: !!engine.builtin });
-  name.onchange = async () => {
-    if (!name.value.trim()) { name.value = engine.name; return; }
-    engines = await api.engines.update(engine.id, { name: name.value.trim() });
-    renderEngineItems(); engineChanged();
-  };
-  name.onkeydown = (e) => { if (e.key === 'Enter') name.blur(); };
-  const tags = [
-    ...(engine.builtin ? ['Built-in'] : []),
-    ...engineUses(engine).map((u) => `${u} engine`),
-  ].map((t) => el('span', { className: 'tag', textContent: t }));
-
-  const fields = [];
-  fields.push(el('div', { className: 'engine-field' }, [el('span', { textContent: 'Program' }),
-    el('span', { className: 'engine-path', textContent: engine.builtin ? 'Bundled with the app' : engine.path })]));
-
-  if (!engine.builtin) {
-    const args = el('input', {
-      type: 'text', className: 'engine-args', value: joinArgs(engine.args), spellcheck: false,
-      placeholder: 'None, e.g. --uci or -threads 4',
-      title: 'Passed to the engine when it starts. Spaces separate options; put an option with spaces in quotes.',
-    });
-    const note = el('div', { className: 'engine-args-note' });
-    args.onkeydown = (e) => { if (e.key === 'Enter') args.blur(); };
-    args.onchange = async () => {
-      let list;
-      try {
-        list = splitArgs(args.value);
-      } catch (err) {
-        note.textContent = errorText(err);
-        note.className = 'engine-args-note error';
-        return;
-      }
-      engines = await api.engines.update(engine.id, { args: list });
-      args.value = joinArgs(list);
-      renderEngineItems();
-      // Check that the engine starts with them.
-      note.textContent = 'Starting the engine…';
-      note.className = 'engine-args-note';
-      try {
-        const info = await api.engines.probe(engine.id);
-        note.textContent = `Starts with these options: ${info.name}${info.author ? ' by ' + info.author : ''}`;
-        engineError(null);
-      } catch (err) {
-        note.textContent = `The engine did not start with these options: ${errorText(err)}`;
-        note.className = 'engine-args-note error';
-      }
-    };
-    fields.push(el('label', { className: 'engine-field' }, [el('span', { textContent: 'Command line' }), el('span', {}, [args, note])]));
-  }
-
-  const set = Object.entries(engine.options ?? {});
-  const optionsBtn = el('button', { type: 'button', className: 'small', textContent: 'Edit options…', title: 'The engine’s own settings: threads, hash size and more' });
-  optionsBtn.onclick = () => openOptions(engine);
-  fields.push(el('div', { className: 'engine-field engine-field-top' }, [el('span', { textContent: 'Options' }),
-    el('span', { className: 'engine-opts' }, [
-      ...(set.length
-        ? set.map(([k, v]) => el('span', { className: 'engine-opt', textContent: `${k} ${v === true ? 'on' : v === false ? 'off' : v}`, title: `${k}: ${v}` }))
-        : [el('span', { className: 'hint', textContent: 'All at the engine’s defaults' })]),
-    ]),
-    el('span', {}, [optionsBtn])]));
-
-  const foot = [];
-  if (!engine.builtin) {
-    const remove = el('button', { type: 'button', className: 'small danger', textContent: 'Remove engine' });
-    remove.onclick = async () => {
-      const order = engineShown();
-      const at = order.findIndex((e) => e.id === engine.id);
-      engines = await api.engines.remove(engine.id);
-      engineSel = (order[at + 1] ?? order[at - 1])?.id ?? null;
-      renderEngineList(); engineChanged();
-    };
-    foot.push(remove);
-  }
-
-  box.replaceChildren(
-    el('div', { className: 'engine-detail-head' }, [name, ...(tags.length ? [el('div', { className: 'engine-tags' }, tags)] : [])]),
-    el('div', { className: 'engine-fields' }, fields),
-    el('div', { className: 'engine-foot' }, foot),
-  );
-}
-
-// Keys: arrows, Home and End move through the list; in the search box,
-// Down goes to the list and Enter picks the first match.
-$('#engine-list').onkeydown = (e) => {
-  const order = engineShown();
-  const at = order.findIndex((x) => x.id === engineSel);
-  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: order.length - 1, PageDown: at + 8, PageUp: at - 8 }[e.key];
-  if (to === undefined || !order.length) return;
-  e.preventDefault();
-  if (e.key === 'ArrowUp' && at <= 0) { $('#engine-filter').focus(); return; }
-  selectEngine(order[Math.max(0, Math.min(order.length - 1, to))].id);
-};
-$('#engine-filter').oninput = () => {
-  const shown = engineShown();
-  if (shown.length && !shown.some((e) => e.id === engineSel)) { engineSel = shown[0].id; renderEngineDetail(); }
-  renderEngineItems();
-};
-$('#engine-filter').onkeydown = (e) => {
-  const shown = engineShown();
-  if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; renderEngineItems(); selectEngine(engineSel, { focus: false }); }
-  else if ((e.key === 'ArrowDown' || e.key === 'Enter') && shown.length) {
-    e.preventDefault();
-    selectEngine(shown.some((x) => x.id === engineSel) && e.key === 'ArrowDown' ? engineSel : shown[0].id);
-  }
-};
-
-$('#engine-add').onclick = async () => {
-  engineError(null);
-  const btn = $('#engine-add');
-  btn.disabled = true;
-  try {
-    const added = await api.engines.add();
-    engines = await api.engines.list();
-    if (added?.engine) {
-      engineSel = added.engine.id;
-      $('#engine-filter').value = '';
-    }
-    renderEngineList();
-    if (added?.engine) selectEngine(added.engine.id, { focus: false });
-    engineChanged();
-    if (added?.error) {
-      engineError(`${added.engine.name} was added, but did not start as a UCI engine (${added.error}). If it needs command-line options, enter them beside Command line.`);
-    } else if (added?.engine) {
-      // A new engine: straight to its UCI options (threads, hash, …).
-      const engine = engines.find((e) => e.id === added.engine.id);
-      if (engine) await openOptions(engine);
-    }
-  } catch (err) {
-    engineError(err);
-  } finally {
-    btn.disabled = false;
-  }
-};
+// The engine manager's page itself is in engine-manager.js.
 
 let optionsEngine = null;
 let optionInputs = [];
@@ -4380,6 +4206,12 @@ $('#form-options').addEventListener('submit', async (e) => {
   renderEngineList();
   dlgOptions.close();
   const saved = engines.find((e) => e.id === optionsEngine.id) ?? optionsEngine;
+  await applyEngineOptionsLive(saved, options);
+});
+
+// New options for an engine take effect at once: the analysis restarts with
+// them if it uses it, and copies of it playing now are sent them.
+async function applyEngineOptionsLive(saved, options = saved.options ?? {}) {
   // The analysis engine picks the new options up at once.
   const restarted = analysis.on && analysisSettings().engineId === saved.id;
   if (restarted) { stopAnalysis(); startAnalysis(); }
@@ -4401,7 +4233,7 @@ $('#form-options').addEventListener('submit', async (e) => {
     const where = [reached ? `${reached === 1 ? 'the engine' : `${reached} copies of the engine`} playing now` : '', restarted ? 'the analysis' : ''].filter(Boolean).join(' and ');
     flashNote(`${saved.name}: options sent to ${where}`);
   }
-});
+}
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -4473,6 +4305,34 @@ function showSettingsPane(name) {
 }
 for (const tab of document.querySelectorAll('.settings-tabs .tab')) tab.onclick = () => showSettingsPane(tab.dataset.pane);
 
+// The settings window is wide: each pane gets its name as a title, then its
+// groups (a heading or a box with a legend, and what follows it) are laid
+// out side by side in columns. A pane's opening note stays above them.
+(function sectionizeSettings() {
+  const hosts = [...document.querySelectorAll('#dlg-settings .settings-pane:not([data-pane="engines"], [data-pane="web"]), #web-host, #web-guest')];
+  for (const host of hosts) {
+    const grid = el('div', { className: 'set-sections' });
+    let section = null;
+    for (const node of [...host.children]) {
+      const starts = node.matches('h3.set-group, fieldset');
+      if (!section && !starts && node.matches('p.hint')) continue; // the pane's opening note
+      if (starts || !section) {
+        section = el('section', { className: 'set-section' });
+        if (node.classList.contains('ai-only')) section.classList.add('ai-only');
+        if (node.matches('.ls-greeting')) section.classList.add('wide');
+        grid.append(section);
+      }
+      section.append(node);
+    }
+    if (grid.children.length < 2) grid.classList.add('single');
+    host.append(grid);
+  }
+  for (const pane of document.querySelectorAll('#dlg-settings .settings-pane')) {
+    const tab = document.querySelector(`.settings-tabs .tab[data-pane="${pane.dataset.pane}"]`);
+    pane.prepend(el('h2', { className: 'set-pane-title', textContent: tab?.textContent.trim() ?? '' }));
+  }
+})();
+
 async function openSettings(pane) {
   $('#sound-on').checked = sounds.enabled;
   window.refreshAnnouncerSettings?.();
@@ -4529,7 +4389,7 @@ function saveAnalysisSettings(patch) {
 function fillAnalysisSettings() {
   const cfg = analysisSettings();
   const select = $('#analysis-engine');
-  select.replaceChildren(...engines.map((e) => el('option', { value: e.id, textContent: e.name })));
+  select.replaceChildren(...engineOptionNodes());
   select.value = engines.some((e) => e.id === cfg.engineId) ? cfg.engineId : (engines[0]?.id ?? '');
   $('#analysis-lines-setting').value = cfg.lines;
   $('#analysis-lines-setting-value').textContent = cfg.lines;
@@ -4546,7 +4406,17 @@ $('#analysis-altarrows').onchange = (e) => { saveAnalysisSettings({ altArrows: e
 
 // paused: by the app, while an engine plays; held: paused by the user, with
 // the last lines kept on screen.
-const analysis = { on: false, sentFen: null, data: null, paused: false, held: false, error: '', open: new Set() };
+const analysis = { on: false, sentFen: null, data: null, paused: false, held: false, error: '', open: new Set(), last: null, staleUntil: 0, staleTimer: null };
+
+// Between a move and the engine's first lines for the new position, the
+// last lines stay on screen, dimmed, with their score and win/draw/loss
+// chances, so the panel, the bars and what is under them do not blink each
+// time a move is made. Not for long: after a moment it says Thinking….
+const ANALYSIS_STALE_MS = 1500;
+function staleAnalysis() {
+  if (analysis.data || !analysis.last || analysis.held || analysis.paused || analysis.error) return null;
+  return Date.now() < analysis.staleUntil ? analysis.last : null;
+}
 
 // Analysis pauses while an engine is playing: it would share the computer
 // with the engine in the game.
@@ -4582,6 +4452,7 @@ function stopAnalysis() {
   analysis.autoHeld = false; // stopped: it does not come back with the next game
   analysis.sentFen = null;
   analysis.data = null;
+  analysis.last = null;
   analysis.error = '';
   command('analysisStop');
   renderAnalysis();
@@ -4611,7 +4482,13 @@ function syncAnalysis() {
   if (fen === analysis.sentFen) return;
   analysis.sentFen = fen;
   // A pause by the user keeps the last lines on screen.
-  if (!analysis.held || analysis.paused) analysis.data = null;
+  if (!analysis.held || analysis.paused) {
+    if (analysis.data?.state === 'running' && analysis.data.lines?.length) analysis.last = analysis.data;
+    analysis.data = null;
+    analysis.staleUntil = Date.now() + ANALYSIS_STALE_MS;
+    clearTimeout(analysis.staleTimer);
+    analysis.staleTimer = setTimeout(() => { if (!analysis.data) renderAnalysis(); }, ANALYSIS_STALE_MS + 20);
+  }
   command('analysisPosition', { fen });
   renderAnalysis();
 }
@@ -4750,7 +4627,9 @@ function renderAnalysis() {
     ? 'Resume the analysis on the position on the board (P)'
     : 'Pause the analysis: the engine stops thinking and the lines stay as they are (P)';
   pause.setAttribute('aria-pressed', analysis.held);
-  const data = analysis.data;
+  const stale = staleAnalysis();
+  const data = analysis.data ?? stale;
+  $('#analysis-lines').classList.toggle('stale', !!stale);
   $('#analysis-engine-name').textContent = data?.engine ?? '';
   const stats = [];
   if (analysis.held) stats.push(analysis.autoHeld ? 'paused: the game ended' : 'paused');
@@ -4836,7 +4715,8 @@ function renderEvalBar() {
   const bar = $('#evalbar');
   // Paused lines count only on the position they are for.
   const current = !analysis.held || analysis.data?.fen === shownFen();
-  let line = analysis.data?.state === 'running' && current ? analysis.data.lines?.[0] : null;
+  const shownData = analysis.data ?? staleAnalysis();
+  let line = shownData?.state === 'running' && current ? shownData.lines?.[0] : null;
   let show = analysis.on && !analysis.paused && analysisSettings().evalBar;
   // No analysis (it is off while your engine plays): the engine's own score.
   const own = show ? null : botScore();

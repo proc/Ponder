@@ -18,7 +18,7 @@
 // move has been played. A message may be up to 400 characters: Lichess takes
 // 140 a message, so a longer one goes in parts, split between sentences.
 // Messages are rate-limited.
-// Off unless turned on, in the AI panel's Commentary view.
+// Off unless turned on, in Settings → Commentary.
 
 const ECD = window.engineChatData;
 const ec = {
@@ -362,7 +362,7 @@ window.engineChatGameEnd = (e) => {
   engineGameEnd(`bot:${e.gameId}`, { ...e, lichess: true }, (text) => api.backend('lichessBotRemark', { id: e.gameId, text }));
 };
 
-// --- Settings (the AI panel's Commentary view) ------------------------------
+// --- Settings (Settings → Commentary) ---------------------------------------
 // The personality shown in the settings: the engine's own, or every engine's.
 const ecShown = () => (ec.editing && ec.personas[ec.editing]) || ec.persona;
 // The one to change: an engine's own, made from every engine's at its first change.

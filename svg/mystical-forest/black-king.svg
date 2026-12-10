@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 58">
+  <defs>
+    <linearGradient id="clay" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#522916"/>
+      <stop offset="32%" stop-color="#8c4e32"/>
+      <stop offset="70%" stop-color="#693620"/>
+      <stop offset="100%" stop-color="#3d1c0e"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3c2263"/>
+      <stop offset="35%" stop-color="#764eb0"/>
+      <stop offset="75%" stop-color="#543387"/>
+      <stop offset="100%" stop-color="#2b164a"/>
+    </linearGradient>
+    <linearGradient id="accent2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8c461e"/>
+      <stop offset="35%" stop-color="#df8a4c"/>
+      <stop offset="75%" stop-color="#b86430"/>
+      <stop offset="100%" stop-color="#6e3312"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1e4d38"/>
+      <stop offset="35%" stop-color="#439672"/>
+      <stop offset="75%" stop-color="#2d6e52"/>
+      <stop offset="100%" stop-color="#163828"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff0b8"/>
+      <stop offset="48%" stop-color="#f0be4a"/>
+      <stop offset="100%" stop-color="#9e6d1c"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#clay); stroke: #241007; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .accent { fill: url(#accent); stroke: #1e0f36; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .accent2 { fill: url(#accent2); stroke: #3d1b08; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .leaf { fill: url(#leaf); stroke: #0f291d; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .metal { fill: url(#metal); stroke: #472d08; stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+      .line { fill: none; stroke: #e6c68a; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; opacity: 0.82; }
+      .spot { fill: #fff2d6; opacity: 0.94; }
+      .glow { fill: #ffcf60; }
+      .dark { fill: #241007; }
+      .sh { fill: #120803; opacity: 0.28; }
+    </style>
+  </defs>
+  
+  <ellipse class="sh" cx="23" cy="55.6" rx="15.5" ry="2.2"/>
+  <path class="body" d="M15.6 34.5c-.4 6.5-2.8 12.2-4.6 18.5h24c-1.8-6.3-4.2-12-4.6-18.5H15.6Z"/>
+  <path class="accent" d="M5.5 31.2c0-11 7.8-18.8 17.5-18.8s17.5 7.8 17.5 18.8c0 3.6-7.8 5.8-17.5 5.8S5.5 34.8 5.5 31.2Z"/>
+  <circle class="spot" cx="12.5" cy="25.5" r="2.2"/>
+  <circle class="spot" cx="19.5" cy="20.2" r="2.3"/>
+  <circle class="spot" cx="28.2" cy="21.4" r="2.1"/>
+  <circle class="spot" cx="34.2" cy="27.2" r="2.2"/>
+  <circle class="spot" cx="23.5" cy="28.6" r="2.0"/>
+  <circle class="spot" cx="15.2" cy="31.5" r="1.7"/>
+  <circle class="spot" cx="31.0" cy="31.8" r="1.6"/>
+  <path class="metal" d="M14.5 13.5l-1.8-8.2 5.4 4.2 4.9-6.2 4.9 6.2 5.4-4.2-1.8 8.2H14.5Z"/>
+  <circle class="metal" cx="12.7" cy="4.8" r="1.5"/>
+  <circle class="glow" cx="23" cy="2.8" r="2.0"/>
+  <circle class="metal" cx="33.3" cy="4.8" r="1.5"/>
+</svg>

@@ -7,9 +7,18 @@
 // moves, check, and the arrows. A click or drag on the 3D board is handed to
 // the 2D square under it, so moving, premoves and the rest work unchanged.
 //
-// It draws only when something changes, or while a piece slides or is
-// dragged: nothing runs while the board is still.
+// It runs a lightweight animation loop for idle piece motion, move/capture
+// animations, and effects while the 3D view is active and visible.
 import * as THREE from './vendor/three/three.module.js';
+import {
+  PIECE_TOPS, getPieceMaterials, disposePieceMaterials,
+  createArmoredPiece, facePiece, animatePiece, getWoodBoardTextures,
+} from './board3d-pieces.js';
+import { createForestAmbience, getForestBoardTextures } from './board3d-forest.js';
+import {
+  getSakuraBoardTextures, getSteampunkBoardTextures,
+  createSakuraAmbience, createSteampunkAmbience,
+} from './board3d-themes.js';
 
 const wrap = document.querySelector('.board-wrap');
 const canvas = document.createElement('canvas');
@@ -20,7 +29,11 @@ wrap.prepend(canvas);
 
 let renderer = null;
 let scene, camera, boardGroup, pieceGroup, markGroup, arrowMesh, labelMesh;
+let themeAmbience = null;
+let themeAmbienceKind = '';
 const meshes = new Map(); // square → mesh, as the board is now
+const dyingMeshes = new Set(); // captured pieces currently in their dying flight
+const pendingCaptureSlots = []; // { letter, place, land } handed over by renderer.js
 let shown = {};           // square → piece letter, as the 3D board shows it
 let shownFlipped = null;
 const tweens = new Set();
@@ -44,81 +57,21 @@ function cssColor(name, fallback) {
 }
 
 // ---------------------------------------------------------------------------
-// The pieces, modelled here: turned profiles (radius, height) on a common
-// base, a carved head for the knight. One square is one unit.
+// Geometry merging (used by the board tiles).
 // ---------------------------------------------------------------------------
-const BASE = [[0, 0], [0.36, 0], [0.37, 0.03], [0.36, 0.06], [0.31, 0.09], [0.32, 0.11], [0.27, 0.14]];
-const PROFILES = {
-  p: [...BASE, [0.17, 0.19], [0.12, 0.34], [0.2, 0.37], [0.2, 0.39], [0.1, 0.41], [0, 0.42]],
-  r: [...BASE, [0.26, 0.17], [0.21, 0.23], [0.19, 0.5], [0.27, 0.55], [0.27, 0.66], [0.17, 0.66], [0.17, 0.62], [0, 0.62]],
-  b: [...BASE, [0.25, 0.17], [0.14, 0.24], [0.1, 0.56], [0.19, 0.59], [0.19, 0.62], [0.09, 0.64], [0.13, 0.68], [0.17, 0.75],
-    [0.17, 0.82], [0.13, 0.9], [0.06, 0.97], [0, 0.99]],
-  q: [...BASE, [0.27, 0.17], [0.15, 0.26], [0.1, 0.62], [0.21, 0.67], [0.21, 0.7], [0.12, 0.72], [0.17, 0.8], [0.21, 0.87],
-    [0.12, 0.86], [0, 0.85]],
-  k: [...BASE, [0.28, 0.17], [0.16, 0.26], [0.11, 0.66], [0.22, 0.71], [0.22, 0.74], [0.13, 0.76], [0.18, 0.86], [0.2, 0.92],
-    [0.1, 0.93], [0, 0.93]],
-  n: [...BASE, [0.28, 0.17], [0.27, 0.2], [0, 0.2]],
-};
-const geometries = {};
-function lathe(points) {
-  return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 48);
-}
-function knightHead() {
-  // The horse's head in profile, facing +x, extruded across.
-  const s = new THREE.Shape();
-  const pts = [[-0.24, 0.18], [0.22, 0.18], [0.2, 0.26], [0.12, 0.34], [0.07, 0.42], [0.14, 0.45], [0.27, 0.48],
-    [0.35, 0.52], [0.37, 0.58], [0.33, 0.63], [0.24, 0.66], [0.15, 0.7], [0.1, 0.77], [0.07, 0.84], [0.02, 0.89],
-    [-0.02, 0.83], [-0.07, 0.88], [-0.12, 0.82], [-0.14, 0.76], [-0.22, 0.68], [-0.28, 0.56], [-0.3, 0.42], [-0.28, 0.3]];
-  s.moveTo(...pts[0]);
-  for (const p of pts.slice(1)) s.lineTo(...p);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.035, bevelSegments: 4, curveSegments: 8 });
-  g.translate(0, 0, -0.08);
-  g.computeVertexNormals();
-  return g;
-}
-function pieceGeometries(type) {
-  if (geometries[type]) return geometries[type];
-  const parts = [lathe(PROFILES[type])];
-  const at = (g, x, y, z) => { g.translate(x, y, z); return g; };
-  if (type === 'p') parts.push(at(new THREE.SphereGeometry(0.14, 32, 20), 0, 0.53, 0));
-  if (type === 'r') {
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const m = new THREE.BoxGeometry(0.1, 0.08, 0.09);
-      m.rotateY(-a);
-      parts.push(at(m, Math.cos(a) * 0.22, 0.7, Math.sin(a) * 0.22));
-    }
-  }
-  if (type === 'b') parts.push(at(new THREE.SphereGeometry(0.045, 16, 12), 0, 1.02, 0));
-  if (type === 'q') {
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      parts.push(at(new THREE.SphereGeometry(0.035, 12, 10), Math.cos(a) * 0.19, 0.89, Math.sin(a) * 0.19));
-    }
-    parts.push(at(new THREE.SphereGeometry(0.06, 20, 14), 0, 0.92, 0));
-  }
-  if (type === 'k') {
-    parts.push(at(new THREE.BoxGeometry(0.06, 0.22, 0.06), 0, 1.03, 0));
-    parts.push(at(new THREE.BoxGeometry(0.17, 0.06, 0.06), 0, 1.06, 0));
-  }
-  if (type === 'n') parts.push(knightHead());
-  // One shape per piece: one drawing call for it instead of up to ten.
-  geometries[type] = [mergeGeometries(parts)];
-  return geometries[type];
-}
-// Shapes joined into one (positions and normals; the pieces need no more).
 function mergeGeometries(list) {
   const total = list.reduce((n, g) => n + g.attributes.position.count, 0);
   const indexCount = list.reduce((n, g) => n + (g.index ? g.index.count : g.attributes.position.count), 0);
   const pos = new Float32Array(total * 3);
   const nor = new Float32Array(total * 3);
+  const uvs = new Float32Array(total * 2);
   const idx = new Uint32Array(indexCount);
   let v = 0, k = 0;
   for (const g of list) {
     const n = g.attributes.position.count;
     pos.set(g.attributes.position.array.subarray(0, n * 3), v * 3);
     nor.set(g.attributes.normal.array.subarray(0, n * 3), v * 3);
+    if (g.attributes.uv) uvs.set(g.attributes.uv.array.subarray(0, n * 2), v * 2);
     if (g.index) for (let i = 0; i < g.index.count; i++) idx[k++] = g.index.array[i] + v;
     else for (let i = 0; i < n; i++) idx[k++] = i + v;
     v += n;
@@ -127,6 +80,7 @@ function mergeGeometries(list) {
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   out.computeBoundingSphere();
   return out;
@@ -137,7 +91,6 @@ function mergeGeometries(list) {
 // gloss) and, for a set drawn in glowing outlines, a glowing rim
 // (--piece3d-white-rim, --piece3d-black-rim). Clear glass in those colours
 // with Glassify board.
-const materials = {};
 const FINISHES = {
   matte: { roughness: 0.62, clearcoat: 0, sheen: 0.25 },
   satin: { roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.3, sheen: 0.15 },
@@ -151,7 +104,8 @@ function pieceStyle(white) {
   const color = cssColor(`--piece3d-${side}`, cssVar(`--mark-${side}`) || (white ? '#eee6d6' : '#26262b')).color;
   const rim = cssVar(`--piece3d-${side}-rim`) ? cssColor(`--piece3d-${side}-rim`, '#fff').color : null;
   const finish = FINISHES[cssVar('--piece3d-finish')] ?? FINISHES.satin;
-  return { color, rim, finish };
+  const material = cssVar('--piece3d-material') || '';
+  return { color, rim, finish, material };
 }
 // A glow on the edges the camera sees side-on: the outline of the piece.
 function addRim(mat, color, strength) {
@@ -168,37 +122,11 @@ function addRim(mat, color, strength) {
   };
   mat.customProgramCacheKey = () => 'rim';
 }
-function pieceMaterial(white) {
-  const glass = document.body.classList.contains('glass-board');
-  const key = `${white ? 'w' : 'b'}${glass ? 'g' : ''}`;
-  if (materials[key]) return materials[key];
-  const { color, rim, finish } = pieceStyle(white);
-  const mat = glass
-    ? new THREE.MeshPhysicalMaterial({
-      color, roughness: 0.04, metalness: 0, ior: 1.5, clearcoat: 1,
-      clearcoatRoughness: 0.03, transparent: true, opacity: 0.8, specularIntensity: 1, depthWrite: true,
-      // Dark glass mirrors the room less, or it looks white.
-      envMapIntensity: color.getHSL({}).l < 0.3 ? 0.7 : 1.5,
-    })
-    : new THREE.MeshPhysicalMaterial({ color, ...finish });
-  if (rim) addRim(mat, rim, glass ? 1.6 : 2.2);
-  materials[key] = mat;
-  return mat;
-}
-
 function makePiece(letter) {
   const white = letter === letter.toUpperCase();
-  const type = letter.toLowerCase();
-  const group = new THREE.Group();
-  const mat = pieceMaterial(white);
-  for (const g of pieceGeometries(type)) {
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    group.add(m);
-  }
-  group.userData = { letter };
-  return group;
+  const glass = document.body.classList.contains('glass-board');
+  const mats = getPieceMaterials(white, glass, pieceStyle(white), addRim);
+  return createArmoredPiece(letter, mats);
 }
 
 // ---------------------------------------------------------------------------
@@ -222,24 +150,97 @@ let colours = '';
 function buildBoard() {
   const light = cssColor('--light-sq', '#f0d9b5');
   const dark = cssColor('--dark-sq', '#b58863');
-  const frame = cssColor('--panel', '#fff');
-  const key = [light.color.getHexString(), dark.color.getHexString(), frame.color.getHexString(), flipped, document.body.classList.contains('glass-board')].join();
+  const frameVar = cssVar('--board3d-frame');
+  const frame = frameVar ? cssColor('--board3d-frame', '#3c2212') : cssColor('--panel', '#fff');
+  const boardMatKind = cssVar('--board3d-material') || '';
+  const glass = document.body.classList.contains('glass-board');
+  const key = [light.color.getHexString(), dark.color.getHexString(), frame.color.getHexString(), boardMatKind, flipped, glass].join();
   if (key === colours) return;
   colours = key;
-  boardGroup.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); } });
+  boardGroup.traverse((o) => {
+    if (o.isMesh) {
+      o.geometry.dispose();
+      if (o === labelMesh) o.material.map?.dispose();
+      o.material.dispose();
+    }
+  });
   boardGroup.clear();
   shadowsDirty = true;
-  const glass = document.body.classList.contains('glass-board');
+  const woodBoard = boardMatKind === 'wood';
+  const forestBoard = boardMatKind === 'forest';
+  const sakuraBoard = boardMatKind === 'sakura';
+  const steampunkBoard = boardMatKind === 'steampunk';
+  const texturedBoard = woodBoard || forestBoard || sakuraBoard || steampunkBoard;
+  const woodTex = woodBoard ? getWoodBoardTextures() : null;
+  const forestTex = forestBoard ? getForestBoardTextures() : null;
+  const sakuraTex = sakuraBoard ? getSakuraBoardTextures() : null;
+  const steampunkTex = steampunkBoard ? getSteampunkBoardTextures() : null;
   const tileGeo = new THREE.BoxGeometry(1, 0.1, 1);
   // A dark board reflects less of the room, or its squares look washed out.
-  const darkBoard = (light.color.r + light.color.g + light.color.b) / 3 < 0.35;
+  const darkBoard = !texturedBoard && (light.color.r + light.color.g + light.color.b) / 3 < 0.35;
   // The lights make a square brighter than its colour: a dark board's
   // squares are darkened to match the flat board.
-  const tileMat = (c) => new THREE.MeshPhysicalMaterial({
-    color: darkBoard ? c.color.clone().multiplyScalar(0.62) : c.color, roughness: glass ? 0.08 : 0.45, clearcoat: glass ? 1 : 0.35, clearcoatRoughness: 0.2,
-    envMapIntensity: darkBoard ? 0.35 : 1,
-    ...(glass ? { transparent: true, opacity: 0.62, envMapIntensity: 1.4 } : {}),
-  });
+  const tileMat = (name, c) => {
+    if (woodBoard && !glass) {
+      const wt = woodTex[name];
+      return new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: wt.map,
+        bumpMap: wt.bumpMap,
+        bumpScale: 0.014,
+        roughnessMap: wt.roughnessMap,
+        roughness: 0.42,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 0.85,
+      });
+    }
+    if (forestBoard && !glass) {
+      const ft = forestTex[name];
+      return new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: ft.map,
+        bumpMap: ft.bumpMap,
+        bumpScale: 0.028,
+        roughness: 0.86,
+        sheen: 0.35,
+        sheenRoughness: 0.75,
+        clearcoat: 0.04,
+        envMapIntensity: 0.45,
+      });
+    }
+    if (sakuraBoard && !glass) {
+      return new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: sakuraTex[name],
+        roughness: name === 'dark' ? 0.36 : 0.72,
+        clearcoat: name === 'dark' ? 0.55 : 0.08,
+        clearcoatRoughness: 0.25,
+        envMapIntensity: name === 'dark' ? 0.65 : 0.45,
+      });
+    }
+    if (steampunkBoard && !glass) {
+      return new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: steampunkTex[name],
+        roughness: name === 'light' ? 0.30 : 0.42,
+        metalness: 0.62,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.24,
+        envMapIntensity: 1.0,
+      });
+    }
+    return new THREE.MeshPhysicalMaterial({
+      color: darkBoard ? c.color.clone().multiplyScalar(0.62) : c.color,
+      ...(woodBoard ? { map: woodTex[name].map, bumpMap: woodTex[name].bumpMap, bumpScale: 0.008 } : {}),
+      ...(forestBoard ? { map: forestTex[name].map, bumpMap: forestTex[name].bumpMap, bumpScale: 0.012 } : {}),
+      ...(sakuraBoard ? { map: sakuraTex[name] } : {}),
+      ...(steampunkBoard ? { map: steampunkTex[name] } : {}),
+      roughness: glass ? 0.08 : 0.45, clearcoat: glass ? 1 : 0.35, clearcoatRoughness: 0.2,
+      envMapIntensity: darkBoard ? 0.35 : 1,
+      ...(glass ? { transparent: true, opacity: 0.62, envMapIntensity: 1.4 } : {}),
+    });
+  };
   // The light squares as one shape and the dark ones as another: two
   // drawing calls, not 64.
   const sets = { light: [], dark: [] };
@@ -247,16 +248,34 @@ function buildBoard() {
     for (let col = 0; col < 8; col++) {
       const file = flipped ? 7 - col : col;
       const rank = flipped ? row + 1 : 8 - row;
-      sets[(file + rank) % 2 ? 'dark' : 'light'].push(tileGeo.clone().translate(cellX(col), -0.05, cellZ(row)));
+      const tile = tileGeo.clone().translate(cellX(col), -0.05, cellZ(row));
+      if (texturedBoard) {
+        // Offset each square's UVs so neighboring squares have unique texture variation.
+        const uv = tile.attributes.uv;
+        const ou = ((file * 0.37 + rank * 0.23) % 1);
+        const ov = ((file * 0.19 + rank * 0.41) % 1);
+        const swap = (file + rank) % 2 === 1;
+        const scale = sakuraBoard && (file + rank) % 2 === 1 ? 0.78 : 0.55;
+        for (let i = 0; i < uv.count; i++) {
+          const u = uv.getX(i), v = uv.getY(i);
+          if (sakuraBoard && (file + rank) % 2 === 1) {
+            uv.setXY(i, u * scale + 0.11, v * scale + 0.11);
+          } else {
+            uv.setXY(i, (swap ? v : u) * scale + ou, (swap ? u : v) * scale + ov);
+          }
+        }
+      }
+      sets[(file + rank) % 2 ? 'dark' : 'light'].push(tile);
     }
   }
   tileGeo.dispose();
   for (const [name, c] of [['light', light], ['dark', dark]]) {
-    const m = new THREE.Mesh(mergeGeometries(sets[name]), tileMat(c));
+    const m = new THREE.Mesh(mergeGeometries(sets[name]), tileMat(name, c));
     m.receiveShadow = true;
     boardGroup.add(m);
   }
-  // A theme drawn in neon has a glowing line round the squares.
+  // A theme drawn in neon has a glowing line round the squares; specialty
+  // boards have matching inlaid border fillets.
   if (cssVar('--board3d-edge')) {
     const edge = new THREE.MeshBasicMaterial({ color: cssColor('--board3d-edge', '#fff').color, toneMapped: false });
     for (const [w, d, x, z] of [[8.08, 0.04, 0, -4.02], [8.08, 0.04, 0, 4.02], [0.04, 8.08, -4.02, 0], [0.04, 8.08, 4.02, 0]]) {
@@ -264,12 +283,65 @@ function buildBoard() {
       m.position.set(x, 0.001, z);
       boardGroup.add(m);
     }
+  } else if (texturedBoard) {
+    const trimMat = forestBoard
+      ? new THREE.MeshStandardMaterial({ color: 0x456b38, roughness: 0.78 })
+      : sakuraBoard
+        ? new THREE.MeshPhysicalMaterial({ color: 0xb8342e, roughness: 0.28, clearcoat: 0.75 })
+        : new THREE.MeshPhysicalMaterial({ color: steampunkBoard ? 0xd4963e : 0xc89d4c, roughness: 0.24, metalness: 0.9, clearcoat: 0.5 });
+    for (const [w, d, x, z] of [[8.10, 0.05, 0, -4.025], [8.10, 0.05, 0, 4.025], [0.05, 8.10, -4.025, 0], [0.05, 8.10, 4.025, 0]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, d), trimMat);
+      m.position.set(x, -0.004, z);
+      m.receiveShadow = true;
+      boardGroup.add(m);
+    }
   }
-  const frameMat = new THREE.MeshPhysicalMaterial({ color: frame.color.clone().multiplyScalar(0.92), roughness: 0.35, clearcoat: 0.5 });
+  const frameMat = woodBoard
+    ? new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: woodTex.frame.map,
+        bumpMap: woodTex.frame.bumpMap,
+        bumpScale: 0.018,
+        roughnessMap: woodTex.frame.roughnessMap,
+        roughness: 0.48,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.28,
+        envMapIntensity: 0.45,
+      })
+    : forestBoard
+      ? new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: forestTex.frame.map,
+          bumpMap: forestTex.frame.bumpMap,
+          bumpScale: 0.032,
+          roughness: 0.88,
+          sheen: 0.35,
+          clearcoat: 0.04,
+          envMapIntensity: 0.35,
+        })
+      : sakuraBoard
+        ? new THREE.MeshPhysicalMaterial({ color: 0x2a141a, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.16, envMapIntensity: 0.55 })
+        : steampunkBoard
+          ? new THREE.MeshPhysicalMaterial({ color: 0x26201a, map: steampunkTex.dark, roughness: 0.38, metalness: 0.72, clearcoat: 0.3, envMapIntensity: 0.65 })
+          : new THREE.MeshPhysicalMaterial({ color: frame.color.clone().multiplyScalar(0.92), roughness: 0.35, clearcoat: 0.5 });
   const f = new THREE.Mesh(new THREE.BoxGeometry(9, 0.2, 9), frameMat);
   f.position.y = -0.12;
   f.receiveShadow = true;
   boardGroup.add(f);
+  // Toggle living 3D theme ambience (Mystical Forest, Sakura Shrine, or Clockwork Steampunk).
+  const wantAmbience = forestBoard ? 'forest' : sakuraBoard ? 'sakura' : steampunkBoard ? 'steampunk' : '';
+  if (wantAmbience !== themeAmbienceKind) {
+    if (themeAmbience) {
+      scene.remove(themeAmbience.group);
+      themeAmbience.dispose();
+      themeAmbience = null;
+    }
+    themeAmbienceKind = wantAmbience;
+    if (wantAmbience === 'forest') themeAmbience = createForestAmbience(softDot());
+    else if (wantAmbience === 'sakura') themeAmbience = createSakuraAmbience(softDot());
+    else if (wantAmbience === 'steampunk') themeAmbience = createSteampunkAmbience(softDot());
+    if (themeAmbience) scene.add(themeAmbience.group);
+  }
   // Files and ranks on the frame.
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
@@ -310,16 +382,26 @@ function syncMarks() {
     m.position.set(cellX(col), y, cellZ(row));
     markGroup.add(m);
   };
+  for (const mesh of meshes.values()) {
+    mesh.userData.selected = false;
+    mesh.userData.inCheck = false;
+  }
   const squares = boardEl.querySelectorAll('.squares > .square');
   squares.forEach((node, i) => {
     const col = i % 8;
     const row = Math.floor(i / 8);
     const cl = node.classList;
+    const sq = node.dataset.sq;
+    const pieceMesh = sq ? meshes.get(sq) : null;
     if (cl.contains('last')) flat(markGeo.square, last, col, row);
-    if (cl.contains('selected') || cl.contains('premove')) flat(markGeo.square, sel, col, row, 0.003);
+    if (cl.contains('selected') || cl.contains('premove')) {
+      flat(markGeo.square, sel, col, row, 0.003);
+      if (pieceMesh) pieceMesh.userData.selected = true;
+    }
     if (cl.contains('target')) flat(markGeo.dot, hint, col, row, 0.004);
     if (cl.contains('capture')) flat(markGeo.ring, hint, col, row, 0.004);
     if (cl.contains('check')) {
+      if (pieceMesh) pieceMesh.userData.inCheck = true;
       if (!checkTexture) {
         const c = document.createElement('canvas');
         c.width = c.height = 128;
@@ -392,7 +474,6 @@ async function syncArrows() {
 // stand, and placed again whenever the camera moves.
 // ---------------------------------------------------------------------------
 const OVERLAY_MARKS = '.arrow-label, .ponder-mark';
-const PIECE_TOPS = { p: 0.62, n: 0.92, b: 1.08, r: 0.8, q: 0.98, k: 1.12 }; // each piece's height
 const overlay = document.createElement('div');
 overlay.id = 'board3d-marks';
 overlay.setAttribute('aria-hidden', 'true');
@@ -444,43 +525,186 @@ function placeOverlay() {
 // The pieces: put where the 2D board has them, sliding the ones that moved.
 // ---------------------------------------------------------------------------
 function faceKnight(mesh, letter) {
-  if (letter.toLowerCase() !== 'n') return;
-  // Each side's knights look toward the other side, turned to show their
-  // profile to the player: the near side's to the left, the far side's to
-  // the right, as in a diagram.
-  const white = letter === letter.toUpperCase();
-  const near = white !== flipped;
-  mesh.rotation.y = near ? Math.PI - 0.55 : -0.55;
+  facePiece(mesh, letter, flipped);
 }
 function place(mesh, sq) {
   const [col, row] = display(sq);
   mesh.position.set(cellX(col), 0, cellZ(row));
   shadowsDirty = true;
 }
-function slide(mesh, fromSq, toSq, ms, lift = 0) {
+function slide(mesh, fromSq, toSq, ms, lift = 0, isCapture = false) {
   const [fc, fr] = display(fromSq);
   const [tc, tr] = display(toSq);
   const from = new THREE.Vector3(cellX(fc), 0, cellZ(fr));
   const to = new THREE.Vector3(cellX(tc), 0, cellZ(tr));
-  const hop = mesh.userData.letter.toLowerCase() === 'n' ? 0.45 : lift;
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const dirX = dx / len;
+  const dirZ = dz / len;
+  const hop = mesh.userData.letter.toLowerCase() === 'n' ? 0.52 : (isCapture ? Math.max(lift, 0.16) : lift);
   tweens.add({ start: performance.now(), ms, step: (t) => {
     const e = 1 - Math.pow(1 - t, 3);
     mesh.position.lerpVectors(from, to, e);
     mesh.position.y = hop * Math.sin(Math.PI * t);
+    mesh.userData.moveState = t < 1 ? { t, dirX, dirZ, isCapture } : null;
+    if (t >= 1) mesh.userData.settleUntil = performance.now() / 1000 + 0.35;
     shadowsDirty = true;
   } });
 }
-// A piece taken shrinks away as it rises. (Not faded: a see-through copy
-// of its material is a new program for the graphics card to build, which
-// held up the board at each capture.)
-function fadeOut(mesh, ms, delay = 0) {
-  tweens.add({ start: performance.now() + delay, ms, step: (t) => {
-    t = Math.max(0, t);
-    const e = t * t;
-    mesh.scale.setScalar(Math.max(0.001, 1 - e));
-    mesh.position.y = 0.35 * t;
+// Project a screen-space DOM element (e.g. a .cap-piece slot in the player
+// bar) into a 3D world-space destination for a dying piece to fly into.
+// Falls back to a neat spot just off the captor's side of the board.
+let offboardTakenCount = 0;
+function takenPieceTarget(letter, place) {
+  const white = letter === letter.toUpperCase();
+  const captor = white ? 'black' : 'white';
+  const captorNear = (captor === 'white') !== flipped;
+  const el = place || document.querySelector(`${captorNear ? '#player-bottom' : '#player-top'} .captured`);
+  if (el && camera) {
+    const er = el.getBoundingClientRect();
+    const cr = canvas.getBoundingClientRect();
+    if (er.width > 0 && er.height > 0 && cr.width > 0 && cr.height > 0) {
+      const cx = er.left + er.width / 2;
+      const cy = er.top + er.height / 2;
+      // Normalized device coordinates relative to the 3D canvas (may be slightly
+      // outside [-1, 1] because player bars sit just above/below the canvas).
+      const ndcX = Math.max(-1.12, Math.min(1.12, ((cx - cr.left) / cr.width) * 2 - 1));
+      const ndcY = Math.max(-1.12, Math.min(1.12, -((cy - cr.top) / cr.height) * 2 + 1));
+      ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const targetPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.65);
+      const hit = new THREE.Vector3();
+      if (ray.ray.intersectPlane(targetPlane, hit)) {
+        // Keep the destination within a reasonable radius around the board
+        hit.x = Math.max(-6.5, Math.min(6.5, hit.x));
+        hit.z = Math.max(-6.5, Math.min(6.5, hit.z));
+        return hit;
+      }
+    }
+  }
+  // Fallback (Zen mode, puzzles, standalone): fly to the captor's side edge
+  const slotIdx = (offboardTakenCount++) % 8;
+  return new THREE.Vector3(-3.2 + slotIdx * 0.9, 0.55, captorNear ? 4.95 : -4.95);
+}
+
+function takeCaptureSlot(letter) {
+  const idx = pendingCaptureSlots.findIndex((s) => s.letter === letter);
+  if (idx < 0) return null;
+  return pendingCaptureSlots.splice(idx, 1)[0];
+}
+
+// A captured 3D piece floats up into the air with a dramatic dying effect
+// (levitation, tremor, soul wisps, shockwave ring, spin) before arcing into
+// the captor's taken pieces spot.
+function dyingCapture(mesh, delay = 0) {
+  const letter = mesh.userData.letter || 'p';
+  const white = letter === letter.toUpperCase();
+  const slot = takeCaptureSlot(letter);
+  const startPos = mesh.position.clone();
+  const baseRotY = mesh.rotation.y;
+  const totalMs = 1220;
+  const startAt = performance.now() + delay;
+  let began = false;
+  let flightStarted = false;
+  let targetPos = null;
+  let controlPos = null;
+  let hoverPos = null;
+  const spirit0 = col(white ? 0xffe8a8 : 0xd068ff);
+  const spirit1 = col(white ? 0x58c4ff : 0xff4030);
+
+  dyingMeshes.add(mesh);
+  tweens.add({ start: startAt, ms: totalMs, step: (rawT) => {
+    if (rawT <= 0) return;
+    const t = Math.min(1, rawT);
+    if (!began) {
+      began = true;
+      mesh.userData.dying = { flight: 0 };
+      if (fxGroup) {
+        // Expanding dying shockwave ring on the square
+        ring(startPos, white ? 0xffd278 : 0xc050ff, 560, 1.9);
+        // Rising soul wisps & dying sparks swirling off the floating piece
+        emit(42, true, (i) => {
+          const th0 = (i / 42) * Math.PI * 2;
+          const turn = rand(3.5, 6.5) * (i % 2 ? 1 : -1);
+          const r0 = rand(0.12, 0.34);
+          const rise = rand(1.1, 2.2);
+          return {
+            delay: rand(0, 0.38), life: rand(0.55, 0.95), p: new THREE.Vector3(),
+            s0: rand(0.08, 0.14), s1: 0.02, c0: spirit0, c1: spirit1, a: 0.9,
+            move: (q, age) => {
+              const th = th0 + turn * age;
+              const r = r0 + 0.25 * age;
+              q.p.set(
+                mesh.position.x + Math.cos(th) * r,
+                mesh.position.y + 0.15 + rise * age,
+                mesh.position.z + Math.sin(th) * r,
+              );
+            },
+          };
+        });
+      }
+    }
+
+    if (t < 0.34) {
+      // Phase 1: Impact & dramatic levitation into the air
+      const u = t / 0.34;
+      const ease = 1 - Math.pow(1 - u, 3);
+      mesh.position.set(startPos.x, 1.48 * ease, startPos.z);
+      mesh.rotation.set(-0.42 * ease, baseRotY + u * 1.4, 0.18 * Math.sin(u * Math.PI * 3));
+      mesh.scale.setScalar(1 + 0.08 * Math.sin(u * Math.PI));
+      mesh.userData.dying.flight = 0;
+    } else if (t < 0.60) {
+      // Phase 2: Mid-air death hover & spin before launch
+      const u = (t - 0.34) / 0.26;
+      const hoverY = 1.48 + 0.18 * Math.sin(u * Math.PI) + 0.05 * Math.sin(u * Math.PI * 6);
+      mesh.position.set(startPos.x, hoverY, startPos.z);
+      mesh.rotation.set(-0.42 - 0.55 * u, baseRotY + 1.4 + u * 4.2, 0.35 * Math.sin(u * Math.PI * 2));
+      mesh.scale.setScalar(1.0 - 0.08 * u);
+      mesh.userData.dying.flight = 0.2 * u;
+    } else {
+      // Phase 3: Curved flight straight into the captor's taken pieces spot
+      const u = (t - 0.60) / 0.40;
+      if (!flightStarted) {
+        flightStarted = true;
+        hoverPos = mesh.position.clone();
+        targetPos = takenPieceTarget(letter, slot?.place);
+        controlPos = hoverPos.clone().lerp(targetPos, 0.45);
+        controlPos.y = Math.max(hoverPos.y, targetPos.y) + 1.15;
+        if (fxGroup) {
+          // Luminous spirit trail streaming behind the flying piece
+          emit(36, true, () => ({
+            delay: rand(0, 0.42), life: rand(0.28, 0.52), p: new THREE.Vector3(),
+            born: (q) => {
+              q.p.set(
+                mesh.position.x + rand(-0.1, 0.1),
+                mesh.position.y + rand(-0.1, 0.1),
+                mesh.position.z + rand(-0.1, 0.1),
+              );
+            },
+            v: outward(rand(0.05, 0.25), rand(0.1, 0.45)),
+            drag: 1.5, s0: rand(0.09, 0.15), s1: 0.02, c0: spirit0, c1: spirit1, a: 0.85,
+          }));
+        }
+      }
+      // Quadratic Bézier curve from hoverPos -> controlPos -> targetPos
+      const e = u * u * (3 - 2 * u);
+      const inv = 1 - e;
+      mesh.position.set(
+        inv * inv * hoverPos.x + 2 * inv * e * controlPos.x + e * e * targetPos.x,
+        inv * inv * hoverPos.y + 2 * inv * e * controlPos.y + e * e * targetPos.y,
+        inv * inv * hoverPos.z + 2 * inv * e * controlPos.z + e * e * targetPos.z,
+      );
+      mesh.rotation.set(-0.97 - e * 1.4, baseRotY + 5.6 + e * Math.PI * 3.5, 0.35 + e * 1.6);
+      mesh.scale.setScalar(Math.max(0.08, 0.92 * (1 - 0.86 * e)));
+      mesh.userData.dying.flight = 0.2 + 0.8 * e;
+    }
+
     shadowsDirty = true;
-    if (t >= 1) pieceGroup.remove(mesh);
+    if (t >= 1) {
+      pieceGroup.remove(mesh);
+      dyingMeshes.delete(mesh);
+      slot?.land?.();
+    }
   } });
 }
 
@@ -506,22 +730,31 @@ function syncPieces() {
     if (taker) capturePlan = { fx: pickEffect(), delay: dropped ? 0 : takeMs * 0.85 };
     for (const sq of change.captured) {
       const mesh = meshes.get(sq);
-      if (mesh) { meshes.delete(sq); fadeOut(mesh, ms * 1.4, taker ? Math.max(0, takeMs * 0.85 - ms * 0.4) : 0); }
+      if (mesh) {
+        meshes.delete(sq);
+        const impactDelay = taker ? Math.max(0, takeMs * 0.82) : Math.max(0, ms * 0.55);
+        dyingCapture(mesh, impactDelay);
+      }
     }
     for (const [to, { mesh, from }] of moved) {
       const ms2 = taker ? takeMs : ms;
+      const isCapture = Boolean(taker && taker[0] === to);
       // A pawn that promoted becomes its new piece where it lands.
       if (mesh.userData.letter !== now[to]) {
         pieceGroup.remove(mesh);
         const fresh = makePiece(now[to]);
         faceKnight(fresh, now[to]);
         pieceGroup.add(fresh);
-        slide(fresh, from, to, ms2);
+        slide(fresh, from, to, ms2, 0, isCapture);
         meshes.set(to, fresh);
       } else {
         // Dropped there by hand: no slide from where it was.
-        if (dropped3d && dropped3d.from === from && dropped3d.to === to) place(mesh, to);
-        else slide(mesh, from, to, ms2);
+        if (dropped3d && dropped3d.from === from && dropped3d.to === to) {
+          place(mesh, to);
+          mesh.userData.settleUntil = performance.now() / 1000 + 0.35;
+        } else {
+          slide(mesh, from, to, ms2, 0, isCapture);
+        }
         meshes.set(to, mesh);
       }
     }
@@ -788,7 +1021,7 @@ const CAPTURE_EFFECTS = {
     for (let i = 0; i < n; i++) {
       const ghost = makePiece(letter || 'p');
       const mat = ghostMaterial();
-      ghost.traverse((m) => { if (m.isMesh) { m.material = mat; m.castShadow = false; } });
+      ghost.traverse((m) => { if (m.userData?.isContactShadow) { m.visible = false; return; } if (m.isMesh) { m.material = mat; m.castShadow = false; } });
       ghost.position.set(at.x, 0, at.z);
       ghost.rotation.y = Math.random() * Math.PI * 2;
       fxGroup.add(ghost);
@@ -932,7 +1165,7 @@ const TRAILS = {
         if (!active || !mesh.parent) return;
         const ghost = makePiece(mesh.userData.letter);
         const mat = ghostMaterial();
-        ghost.traverse((m) => { if (m.isMesh) { m.material = mat; m.castShadow = false; } });
+        ghost.traverse((m) => { if (m.userData?.isContactShadow) { m.visible = false; return; } if (m.isMesh) { m.material = mat; m.castShadow = false; } });
         ghost.position.copy(mesh.position);
         ghost.rotation.copy(mesh.rotation);
         fxGroup.add(ghost);
@@ -1246,7 +1479,10 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('pointermove', (e) => {
   if (!active) return;
   if (drag?.ghost) {
-    if (!dragMesh) dragMesh = meshes.get(drag.from) ?? null;
+    if (!dragMesh) {
+      dragMesh = meshes.get(drag.from) ?? null;
+      if (dragMesh) dragMesh.userData.dragging = true;
+    }
     const p = boardPoint(e.clientX, e.clientY);
     if (dragMesh && p) { dragMesh.position.set(p.x, 0.35, p.z); shadowsDirty = true; requestRender(); }
   }
@@ -1257,14 +1493,18 @@ window.addEventListener('pointerup', (e) => {
   const to = squareAt3d(e.clientX, e.clientY);
   if (from && to) dropped3d = { from, to };
   const mesh = dragMesh;
+  mesh.userData.dragging = false;
   dragMesh = null;
   // Not a move: back to its square (a move redraws the board anyway).
   setTimeout(() => { if (from && meshes.get(from) === mesh) { place(mesh, from); requestRender(); } }, 0);
 }, true);
 
 // ---------------------------------------------------------------------------
-// Drawing: on request, and on every frame while something moves.
+// Drawing: smooth animation loop for living pieces, moves, and effects.
 // ---------------------------------------------------------------------------
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && active) requestRender();
+});
 function requestRender() {
   if (frameAsked || !renderer) return;
   frameAsked = true;
@@ -1279,13 +1519,17 @@ function frame(t) {
     tw.step(k);
     if (k >= 1) tweens.delete(tw);
   }
+  const timeSec = t / 1000;
+  for (const mesh of meshes.values()) animatePiece(mesh, timeSec);
+  for (const mesh of dyingMeshes) animatePiece(mesh, timeSec);
+  themeAmbience?.update(timeSec);
   fxScale.value = renderer.getDrawingBufferSize(fxSize).y * camera.projectionMatrix.elements[5] / 2;
   // The shadows are drawn again only when a piece has moved: not while the
   // camera turns or glides, or an effect plays.
   if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
   renderer.render(scene, camera);
   placeOverlay();
-  if (tweens.size) requestRender();
+  if (tweens.size || (!document.hidden && meshes.size > 0)) requestRender();
 }
 
 // The camera looks down at the board from the player's side; it stands as
@@ -1293,7 +1537,7 @@ function frame(t) {
 // view, whatever the shape of the space.
 const TARGET = new THREE.Vector3(0, 0, 0.35);
 const CORNERS = [];
-for (const x of [-4.5, 4.5]) for (const y of [-0.2, 1.15]) for (const z of [-4.5, 4.5]) CORNERS.push(new THREE.Vector3(x, y, z));
+for (const x of [-4.5, 4.5]) for (const y of [-0.2, 1.38]) for (const z of [-4.5, 4.5]) CORNERS.push(new THREE.Vector3(x, y, z));
 function fitCamera() {
   const r = canvas.getBoundingClientRect(); // the board's box, or the whole window in zen mode
   if (!r.width || !r.height) return;
@@ -1354,7 +1598,7 @@ function init() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   // Checking each shader program as it is built waits on the graphics card.
   renderer.debug.checkShaderErrors = false;
@@ -1363,14 +1607,15 @@ function init() {
   scene = new THREE.Scene();
   scene.environment = environment();
   camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.position.set(-4, 12, 6);
+  const sun = new THREE.DirectionalLight(0xffffff, 1.85);
+  sun.position.set(-6.5, 9.5, 5.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.radius = 4;
-  scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x404050, 0.5));
+  Object.assign(sun.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 30 });
+  sun.shadow.bias = -0.00035;
+  sun.shadow.normalBias = 0.015;
+  sun.shadow.radius = 3.5;
+  scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x383846, 0.42));
   boardGroup = new THREE.Group();
   pieceGroup = new THREE.Group();
   markGroup = new THREE.Group();
@@ -1427,8 +1672,11 @@ function setActive(on) {
   document.body.classList.toggle('board-3d', on);
   if (on) {
     // Materials follow Glassify board and the theme: made again.
-    for (const k of Object.keys(materials)) { materials[k].dispose(); delete materials[k]; }
+    disposePieceMaterials();
     for (const m of meshes.values()) pieceGroup.remove(m);
+    for (const m of dyingMeshes) pieceGroup.remove(m);
+    dyingMeshes.clear();
+    while (pendingCaptureSlots.length) pendingCaptureSlots.pop()?.land?.();
     meshes.clear();
     shown = {};
     colours = '';
@@ -1446,6 +1694,9 @@ window.board3d = {
   get captureEffects() { return captureFx; },
   setCaptureEffects: setCaptureFx,
   captureEffect, // (square, piece letter, effect name?) — plays one now
+  registerCaptureSlot(letter, place, land) {
+    pendingCaptureSlots.push({ letter, place, land });
+  },
   set nextEffect(name) { forcedFx = name; },
   setActive,
   sync,

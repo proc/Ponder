@@ -103,7 +103,7 @@ function fillTournamentEngines() {
   for (const [id, fallback] of [['#tn-e1', 0], ['#tn-e2', 1]]) {
     const select = $(id);
     const before = select.value;
-    select.replaceChildren(...engines.map((e) => el('option', { value: e.id, textContent: e.name })));
+    select.replaceChildren(...engineOptionNodes());
     if (engines.some((e) => e.id === before)) select.value = before;
     else if (engines[fallback]) select.value = engines[fallback].id;
   }

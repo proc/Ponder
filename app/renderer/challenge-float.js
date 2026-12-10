@@ -275,10 +275,12 @@ function renderChallengeFloat() {
   // how the run stands (and why nothing goes out while it plays its games).
   // Auto challenge on: up too while it starts, so the switch is at hand.
   const wanted = items.length > 0 || seeking || (auto && lx.status.state === 'connected');
-  win.hidden = !wanted || Boolean(chf.pos.hidden);
+  const hiddenByYou = Boolean(chf.pos.hidden);
+  const shut = !wanted || hiddenByYou;
+  if (win.hidden !== shut) win.hidden = shut;
   // Hidden with ✕: a button in the tray says how it stands, and brings it back.
   const pill = chfPill();
-  pill.hidden = !(wanted && chf.pos.hidden);
+  pill.hidden = !(wanted && hiddenByYou);
   if (!pill.hidden) {
     const waitingNow = items.filter(([, it]) => it.state === 'waiting').length;
     pill.textContent = 'Challenges' + (waitingNow ? ` · ${waitingNow} waiting` : seeking && lx.status.seek.nextAt > Date.now() ? ' · next soon' : '');

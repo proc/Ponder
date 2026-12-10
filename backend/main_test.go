@@ -134,10 +134,26 @@ func TestAnnotateInDatabase(t *testing.T) {
 	// No file open at all.
 	collection.c, collection.name, collection.path = nil, "", ""
 	annotate("Black is better already.")
-	// A game that is in neither file has nowhere to go.
+	// A game that is in neither file is added to the game database, once:
+	// a second save writes over the entry it made.
 	database.path = filepath.Join(dir, "missing.pgn")
+	for _, comment := range []string{"First note.", "Second note."} {
+		args, _ := json.Marshal(map[string]any{"annotations": map[string]any{"comments": map[string]string{"2": comment}}})
+		if _, err := handle(mgr, request{Cmd: "pgnAnnotate", Args: args}); err != nil {
+			t.Fatalf("with no database file: %v", err)
+		}
+	}
+	c, err = pgn.Open(database.path, nil)
+	if err != nil || c.Len() != 1 {
+		t.Fatalf("the new database: %v, %v", c, err)
+	}
+	if got, _ := c.Raw(0); !strings.Contains(got, "{ Second note. }") || strings.Contains(got, "First note.") {
+		t.Errorf("the new database's entry:\n%s", got)
+	}
+	// With no game database at all it has nowhere to go.
+	database.path = ""
 	args, _ := json.Marshal(map[string]any{"annotations": map[string]any{}})
 	if _, err := handle(mgr, request{Cmd: "pgnAnnotate", Args: args}); !errors.Is(err, errNotInFile) {
-		t.Errorf("with no database file: %v, want errNotInFile", err)
+		t.Errorf("with no game database: %v, want errNotInFile", err)
 	}
 }

@@ -159,7 +159,7 @@ func main() {
 			send(resp)
 		}
 		// Lichess requests wait on the network; the rest are answered in order.
-		if strings.HasPrefix(req.Cmd, "lichess") || strings.HasPrefix(req.Cmd, "puzzle") {
+		if strings.HasPrefix(req.Cmd, "lichess") || strings.HasPrefix(req.Cmd, "puzzle") || req.Cmd == "bench" {
 			go reply()
 		} else {
 			reply()
@@ -293,6 +293,17 @@ func findGame(c *pgn.Collection, st game.State) int {
 	if len(st.Moves) == 0 {
 		return -1
 	}
+	for i := c.Len() - 1; i >= 0 && i >= c.Len()-200; i-- {
+		if g, err := c.Read(i); err == nil && sameGame(g, st) {
+			return i
+		}
+	}
+	return -1
+}
+
+// sameGame says whether g is the game on the board: the same players,
+// start and moves.
+func sameGame(g pgn.Game, st game.State) bool {
 	clean := func(san string) string { return strings.TrimRight(san, "+#!?") }
 	name := func(side, fallback string) string {
 		if p, ok := st.Players[side]; ok && p.Name != "" {
@@ -300,29 +311,51 @@ func findGame(c *pgn.Collection, st game.State) int {
 		}
 		return fallback
 	}
-	for i := c.Len() - 1; i >= 0 && i >= c.Len()-200; i-- {
-		g, err := c.Read(i)
-		if err != nil || len(g.Moves) != len(st.Moves) {
-			continue
-		}
-		if g.Tag("White") != name("white", "White") || g.Tag("Black") != name("black", "Black") {
-			continue
-		}
-		if fen := g.Tag("FEN"); (fen != "" && fen != st.StartFEN) || (fen == "" && st.StartFEN != chess.StartFEN) {
-			continue
-		}
-		same := true
-		for k, m := range g.Moves {
-			if clean(m) != clean(st.Moves[k].SAN) {
-				same = false
-				break
-			}
-		}
-		if same {
-			return i
+	if len(g.Moves) != len(st.Moves) {
+		return false
+	}
+	if g.Tag("White") != name("white", "White") || g.Tag("Black") != name("black", "Black") {
+		return false
+	}
+	if fen := g.Tag("FEN"); (fen != "" && fen != st.StartFEN) || (fen == "" && st.StartFEN != chess.StartFEN) {
+		return false
+	}
+	for k, m := range g.Moves {
+		if clean(m) != clean(st.Moves[k].SAN) {
+			return false
 		}
 	}
-	return -1
+	return true
+}
+
+// loaded is the file the game on the board was opened from (its path), so
+// that its annotations still go there once another file is open.
+var loaded struct {
+	game int
+	path string
+}
+
+// annotateInFile writes the game on the board, annotated, over its entry
+// in the PGN file at path, which is not the open one: entry st.Index while
+// it is still that game, else the entry that is the same game.
+func annotateInFile(path string, st game.State, text string) (int, error) {
+	if samePath(path, database.path) {
+		database.mu.Lock()
+		defer database.mu.Unlock()
+	}
+	c, err := pgn.Open(path, nil)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return -1, errNotInFile
+		}
+		return -1, err
+	}
+	if st.Index >= 0 && st.Index < c.Len() {
+		if g, err := c.Read(st.Index); err == nil && sameGame(g, st) {
+			return annotateEntry(c, st, text, true)
+		}
+	}
+	return annotateEntry(c, st, text, false)
 }
 
 // annotateEntry writes text (the game on the board, annotated) over its
@@ -350,23 +383,37 @@ func annotateEntry(c *pgn.Collection, st game.State, text string, fromFile bool)
 }
 
 // annotateInDatabase writes the game on the board, annotated, over its
-// entry in the game database file, which need not be open. It returns the
-// file's name and the entry's index.
+// entry in the game database file, which need not be open; a game that is
+// not there yet (opened from no file, or one of a kind not kept) is added
+// to it. It returns the file's name and the entry's index.
 func annotateInDatabase(st game.State, text string) (string, int, error) {
 	database.mu.Lock()
 	defer database.mu.Unlock()
 	if database.path == "" {
 		return "", -1, errNotInFile
 	}
+	name := filepath.Base(database.path)
 	c, err := pgn.Open(database.path, nil)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", -1, errNotInFile
-		}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", -1, err
 	}
-	index, err := annotateEntry(c, st, text, false)
-	return filepath.Base(database.path), index, err
+	if err == nil {
+		index, err := annotateEntry(c, st, text, false)
+		if !errors.Is(err, errNotInFile) {
+			return name, index, err
+		}
+	}
+	if games, err := pgn.Parse(text); err != nil || len(games) != 1 {
+		return "", -1, fmt.Errorf("the game could not be written with these annotations")
+	}
+	if err := appendPGN(database.path, text); err != nil {
+		return "", -1, err
+	}
+	index := 0
+	if c, err := pgn.Open(database.path, nil); err == nil {
+		index = c.Len() - 1
+	}
+	return name, index, nil
 }
 
 // withTagsOf is the game in text with the tag section of raw (the entry as
@@ -418,7 +465,11 @@ func loadFromCollection(mgr *game.Manager, i int) error {
 	if err != nil {
 		return err
 	}
-	return mgr.LoadGame(g, collection.name, i)
+	if err := mgr.LoadGame(g, collection.name, i); err != nil {
+		return err
+	}
+	loaded.game, loaded.path = mgr.State().Game, collection.path
+	return nil
 }
 
 // gameFENs are the positions the computer analysis searches in game i of
@@ -833,18 +884,27 @@ func handle(mgr *game.Manager, req request) (any, error) {
 		if err := decode(&a); err != nil {
 			return nil, err
 		}
+		// A game in no file is added to the game database, so that its
+		// annotations are always kept somewhere.
 		st := mgr.State()
 		fromFile := collection.c != nil && st.Loaded && st.Index >= 0 && st.Source == collection.name
-		if st.Loaded && !fromFile {
-			return nil, errNotInFile
-		}
 		text, err := mgr.AnnotatedPGN(a.Annotations)
 		if err != nil {
 			return nil, err
 		}
+		// Opened from a file that is no longer the open one: that file.
+		if st.Loaded && !fromFile && loaded.game == st.Game && loaded.path != "" {
+			index, err := annotateInFile(loaded.path, st, text)
+			if err == nil {
+				return map[string]any{"file": filepath.Base(loaded.path), "index": index}, nil
+			}
+			if !errors.Is(err, errNotInFile) {
+				return nil, err
+			}
+		}
 		index := st.Index
 		err = errNotInFile
-		if collection.c != nil {
+		if collection.c != nil && (fromFile || !st.Loaded) {
 			err = changeCollection(func(c *pgn.Collection) error {
 				i, e := annotateEntry(c, st, text, fromFile)
 				index = i
@@ -854,10 +914,10 @@ func handle(mgr *game.Manager, req request) (any, error) {
 				return map[string]any{"total": collection.c.Len(), "file": collection.name, "index": index}, nil
 			}
 		}
-		if !errors.Is(err, errNotInFile) || st.Loaded {
+		if !errors.Is(err, errNotInFile) {
 			return nil, err
 		}
-		// Not in the open file: its entry in the game database.
+		// Not in the open file: its entry in the game database, or a new one.
 		file, index, err := annotateInDatabase(st, text)
 		if err != nil {
 			return nil, err
@@ -1520,8 +1580,131 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"name": e.Name, "author": e.Author, "options": e.Options}, nil
+	case "bench":
+		var a struct {
+			Path     string
+			Args     []string
+			Options  map[string]string
+			MoveTime int
+			Fens     []string
+		}
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		return benchEngine(a.Path, a.Args, a.Options, a.MoveTime, a.Fens)
 	}
 	return nil, fmt.Errorf("unknown command %q", req.Cmd)
+}
+
+// benchPos is one position of a benchmark: what the engine reached in it.
+type benchPos struct {
+	Fen      string `json:"fen"`
+	Depth    int    `json:"depth"`
+	SelDepth int    `json:"seldepth"`
+	Nodes    int64  `json:"nodes"`
+	NPS      int64  `json:"nps"`
+	TimeMs   int64  `json:"timeMs"`
+	CP       int    `json:"cp"`
+	IsMate   bool   `json:"isMate"`
+	Mate     int    `json:"mate"`
+	Best     string `json:"best"`
+}
+
+// benchEngine searches each position for movetime milliseconds with the
+// engine's own options (one line, no pondering) and reports its speed and
+// depth: a quick way to compare engines, variants and settings on this
+// computer.
+func benchEngine(path string, args []string, opts map[string]string, movetime int, fens []string) (map[string]any, error) {
+	if path == "" {
+		return nil, errors.New("no engine path given")
+	}
+	movetime = max(100, min(movetime, 30000))
+	if len(fens) == 0 {
+		fens = []string{"startpos"}
+	}
+	if len(fens) > 8 {
+		fens = fens[:8]
+	}
+	var mu sync.Mutex
+	var last uci.Info
+	best := make(chan string, 1)
+	e, err := uci.Start(path, args, uci.Handlers{
+		OnInfo: func(i uci.Info) {
+			if i.MultiPV > 1 {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if i.Depth > 0 && i.HasScore {
+				last = i
+			} else if i.Nodes > 0 {
+				last.Nodes, last.NPS, last.TimeMs = i.Nodes, i.NPS, i.TimeMs
+			}
+		},
+		OnBestMove: func(m string) {
+			select {
+			case best <- m:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer e.Quit()
+	if err := e.ApplyOptions(opts, "MultiPV", "Ponder"); err != nil {
+		return nil, err
+	}
+	out := make([]benchPos, 0, len(fens))
+	var nodes, ms int64
+	for _, fen := range fens {
+		if err := e.NewGame(); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		last = uci.Info{}
+		mu.Unlock()
+		pos := "position startpos"
+		if fen != "" && fen != "startpos" {
+			pos = "position fen " + fen
+		}
+		start := time.Now()
+		e.Go(pos, fmt.Sprintf("go movetime %d", movetime))
+		var mv string
+		select {
+		case mv = <-best:
+		case <-e.Done():
+			return nil, errors.New("the engine stopped during the benchmark")
+		case <-time.After(time.Duration(movetime)*time.Millisecond + 10*time.Second):
+			e.Stop()
+			select {
+			case mv = <-best:
+			case <-time.After(3 * time.Second):
+				return nil, errors.New("the engine did not answer in time")
+			}
+		}
+		elapsed := time.Since(start).Milliseconds()
+		mu.Lock()
+		i := last
+		mu.Unlock()
+		t := i.TimeMs
+		if t <= 0 {
+			t = elapsed
+		}
+		nps := i.NPS
+		if nps <= 0 && t > 0 {
+			nps = i.Nodes * 1000 / t
+		}
+		out = append(out, benchPos{Fen: fen, Depth: i.Depth, SelDepth: i.SelDepth, Nodes: i.Nodes, NPS: nps, TimeMs: t,
+			CP: i.ScoreCP, IsMate: i.IsMate, Mate: i.Mate, Best: mv})
+		nodes += i.Nodes
+		ms += t
+	}
+	var nps int64
+	if ms > 0 {
+		nps = nodes * 1000 / ms
+	}
+	return map[string]any{"name": e.Name, "author": e.Author, "positions": out, "nodes": nodes, "timeMs": ms, "nps": nps, "movetime": movetime}, nil
 }
 
 func samePath(a, b string) bool {

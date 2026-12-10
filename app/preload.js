@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('board', {
   // Send a command to the Go backend; rejects with the backend's error message.
@@ -11,6 +11,13 @@ contextBridge.exposeInMainWorld('board', {
     list: () => ipcRenderer.invoke('engines:list'),
     add: () => ipcRenderer.invoke('engines:add'),
     remove: (id) => ipcRenderer.invoke('engines:remove', id),
+    clone: (id, name) => ipcRenderer.invoke('engines:clone', id, name),
+    addPath: (file) => ipcRenderer.invoke('engines:addPath', file),
+    pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+    fileInfo: (id) => ipcRenderer.invoke('engines:fileInfo', id),
+    reveal: (id) => ipcRenderer.invoke('engines:reveal', id),
+    bench: (id, opts) => ipcRenderer.invoke('engines:bench', id, opts),
+    restore: (engine, index) => ipcRenderer.invoke('engines:restore', engine, index),
     update: (id, patch) => ipcRenderer.invoke('engines:update', id, patch),
     probe: (id) => ipcRenderer.invoke('engines:probe', id),
     choosePath: (kind, title) => ipcRenderer.invoke('engines:choosePath', kind, title),

@@ -46,7 +46,7 @@ const scrypt = (password, salt) => new Promise((resolve, reject) => {
 // may sign in here. From a browser they are refused; web-bridge.js has its
 // own way for those that have one (a download, an upload).
 const HOST_ONLY = new Set([
-  'engines:add', 'engines:choosePath', 'music:chooseFolder', 'music:list',
+  'engines:add', 'engines:addPath', 'engines:reveal', 'engines:choosePath', 'music:chooseFolder', 'music:list',
   'pgn:save', 'pgn:open', 'pgn:exportPath', 'binpack:savePath', 'epd:open',
   'tournament:choosePgn', 'tournament:chooseOpenings', 'tournament:report',
   'tournament:openReport', 'tournament:showFile', 'tournament:saveReport',
@@ -59,7 +59,7 @@ const HOST_ONLY = new Set([
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.mid': 'audio/midi', '.wasm': 'application/wasm', '.md': 'text/plain; charset=utf-8',
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
 };

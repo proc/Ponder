@@ -23,10 +23,11 @@ function plUsers() {
   return u;
 }
 
-// Your engine's live Lichess game: the side panels turn to the engine, the
-// game, the chat and the opponent, and the moves keep a slim column.
+// Your engine's Lichess game (being played, or just over): the side panels
+// turn to the engine, the game, and the dock of chat, opponent, history and
+// challenges (bot-dock.js); the moves keep a slim column.
 const opp = { key: '', on: false };
-const botWatching = () => Boolean(state?.external?.kind === 'bot' && state.external.live);
+const botWatching = () => state?.external?.kind === 'bot';
 
 function renderOpponent() {
   const box = $('#opponent');
@@ -35,12 +36,13 @@ function renderOpponent() {
   if (on !== opp.on) {
     opp.on = on;
     workspace.classList.toggle('botwatch', on);
-    if (on) showTab('moves'); // the slim column is the moves'
-    placeInfo();
+    if (on) showTab('moves'); // the dock goes under the moves
+    applyLayout(); // its own width for the moves' column
+    window.syncBotDock?.();
   }
   const side = state?.external?.side === 'black' ? 'white' : 'black';
   const name = on ? users?.[side] : '';
-  if (box.hidden !== !name) box.hidden = !name;
+  if (box.hidden !== !name) { box.hidden = !name; window.syncBotDock?.(); }
   if (!name) { opp.key = ''; return; }
   const speed = state.external.speed || 'blitz';
   const key = JSON.stringify([pl.key, name, Boolean(pl.data), pl.loading, pl.error, pl.chartSpeed, pl.range, document.documentElement.dataset.theme]);

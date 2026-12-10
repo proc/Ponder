@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 45">
+  <defs>
+    <linearGradient id="wood" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2c170c"/>
+      <stop offset="28%" stop-color="#6b442b"/>
+      <stop offset="60%" stop-color="#3c2213"/>
+      <stop offset="100%" stop-color="#190c06"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#wood); stroke: #110703; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .line { fill: none; stroke: #dcb982; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; opacity: 0.88; }
+      .hi { fill: none; stroke: #a8764c; stroke-width: 1.05; stroke-linecap: round; opacity: 0.6; }
+      .dot { fill: #e8c78e; }
+      .sh { fill: #0d0502; opacity: 0.30; }
+    </style>
+  </defs>
+  
+  <ellipse class="sh" cx="20" cy="42.8" rx="16.2" ry="2.0"/>
+  <path class="body" d="M7.5 6.5h5v4.2h4.2V6.5h6.6v4.2h4.2V6.5h5v9.8l-3.4 3.2v15.2l3.8 2.8v4.8H7.1v-4.8l3.8-2.8V19.5l-3.4-3.2V6.5Z"/>
+  <path class="line" d="M8.2 16.3h23.6M11.2 19.6h17.6M11.2 34.4h17.6M8.6 39.6h22.8"/>
+  <path class="hi" d="M13.6 21.8v10.8"/>
+</svg>

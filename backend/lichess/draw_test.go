@@ -66,6 +66,34 @@ func TestDrawOfferRules(t *testing.T) {
 	}
 }
 
+func TestNoDrawWhenAheadOnTimeWithoutIncrement(t *testing.T) {
+	const rookEnding = "8/5k2/8/8/8/8/4RK2/3r4 w - - 0 1"
+	d := DrawOffer{Enabled: true, Score: 0, Moves: 1, Pieces: 10, EGTBZero: true}
+	for _, tc := range []struct {
+		name               string
+		wtime, btime, winc int64
+		want               bool
+	}{
+		{"ahead, no increment", 60000, 30000, 0, false},
+		{"behind, no increment", 30000, 60000, 0, true},
+		{"level, no increment", 30000, 30000, 0, true},
+		{"ahead, with increment", 60000, 30000, 2000, true},
+		{"no clock", 0, 0, 0, true},
+	} {
+		r := drawRunner(t, d, rookEnding)
+		r.state = GameState{WTime: tc.wtime, BTime: tc.btime, WInc: tc.winc, BInc: tc.winc}
+		if got := choose(r, 0); got != tc.want {
+			t.Errorf("%s: offer %v, want %v", tc.name, got, tc.want)
+		}
+		r = drawRunner(t, d, rookEnding)
+		r.state = GameState{WTime: tc.wtime, BTime: tc.btime, WInc: tc.winc, BInc: tc.winc}
+		r.tbDraw = map[int]bool{0: true}
+		if got := choose(r, 500); got != tc.want {
+			t.Errorf("%s, tablebase draw: offer %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestDrawOfferForTablebaseDraw(t *testing.T) {
 	h := newHarness(t, Policy{})
 	const rookEnding = "8/5k2/8/8/8/8/4RK2/3r4 w - - 0 1"

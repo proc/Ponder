@@ -109,6 +109,28 @@ func (r *runner) lookupTablebaseLocked() {
 	}()
 }
 
+// aheadOnTimeLocked reports whether the game has a clock with no increment
+// and the engine has more time left than its opponent: then it plays on
+// for the win on time rather than offer or accept a draw. The engine's
+// clock has been running since the last state while it thought.
+func (r *runner) aheadOnTimeLocked() bool {
+	st := r.state
+	if st.WTime <= 0 && st.BTime <= 0 {
+		return false // no clock (correspondence, unlimited)
+	}
+	if st.WInc > 0 || st.BInc > 0 {
+		return false
+	}
+	mine, theirs := st.WTime, st.BTime
+	if r.color == chess.Black {
+		mine, theirs = theirs, mine
+	}
+	if len(r.moves) >= 2 && !r.stateAt.IsZero() {
+		mine -= time.Since(r.stateAt).Milliseconds()
+	}
+	return mine > theirs
+}
+
 // offerDrawLocked notes the engine's score for the move it has just chosen
 // and reports whether the move goes with a draw offer.
 func (r *runner) offerDrawLocked() bool {
@@ -124,7 +146,7 @@ func (r *runner) offerDrawLocked() bool {
 		r.scores = append(r.scores, score)
 	}
 	d := r.b.cfg.Draw
-	if !d.Enabled {
+	if !d.Enabled || r.aheadOnTimeLocked() {
 		return false
 	}
 	if d.EGTBZero && r.tbDraw[n] {

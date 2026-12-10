@@ -156,11 +156,13 @@ function loadEngines() {
   for (const b of [...BUILTIN_ENGINES].reverse()) {
     if (!list.some((e) => e.id === b.id)) list.unshift({ id: b.id, name: b.name, builtin: true, args: [], options: {} });
   }
-  // The built-in engine moves with the app, so its path is never stored.
-  return list.map((e) => (e.builtin ? { ...e, path: builtinPath(e.id) } : e));
+  // The built-in engine moves with the app, so its path is never stored;
+  // nor is that of a variant cloned from one (base names the built-in).
+  return list.map((e) => (e.builtin ? { ...e, path: builtinPath(e.id) } : e.base ? { ...e, path: builtinPath(e.base) } : e));
 }
 
 function saveEngines(list) {
+  list = list.map((e) => (e.builtin || e.base ? (({ path: _p, ...rest }) => rest)(e) : e));
   fs.mkdirSync(path.dirname(engineFile()), { recursive: true });
   fs.writeFileSync(engineFile(), JSON.stringify(list, null, 2));
   return list;
@@ -202,11 +204,106 @@ ipcMain.handle('engines:update', (_e, id, patch) => {
   if (!engine) throw new Error('Unknown engine');
   if (typeof patch?.name === 'string' && patch.name.trim()) engine.name = patch.name.trim();
   if (Array.isArray(patch?.args) && !engine.builtin) engine.args = patch.args.map(String);
+  if (typeof patch?.group === 'string') {
+    const group = patch.group.trim().slice(0, 40);
+    if (group) engine.group = group; else delete engine.group;
+  }
+  if (typeof patch?.notes === 'string') {
+    const notes = patch.notes.slice(0, 1000);
+    if (notes.trim()) engine.notes = notes; else delete engine.notes;
+  }
+  if (typeof patch?.path === 'string' && patch.path.trim() && !engine.builtin && !engine.base) engine.path = patch.path.trim();
   if (patch?.options && typeof patch.options === 'object') {
     engine.options = Object.fromEntries(
       Object.entries(patch.options).map(([k, v]) => [String(k), String(v)]));
   }
   return saveEngines(list);
+});
+
+// Adding an engine from a path (a file dropped on the list).
+ipcMain.handle('engines:addPath', async (_e, file) => {
+  file = String(file ?? '');
+  if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) throw new Error('That is not a program file.');
+  let name = path.basename(file).replace(/\.exe$/i, '');
+  let error = '';
+  try {
+    name = (await backend.request('probe', { path: file })).name || name;
+  } catch (err) {
+    error = err.message;
+  }
+  const list = loadEngines();
+  const engine = { id: crypto.randomUUID(), name, path: file, args: [], options: {} };
+  list.push(engine);
+  saveEngines(list);
+  return { engine, error };
+});
+
+// What is known of an engine's program file: there or not, its size, when
+// it was last changed, and whether it can be run.
+ipcMain.handle('engines:fileInfo', (_e, id) => {
+  const engine = loadEngines().find((e) => e.id === id);
+  if (!engine?.path) return null;
+  try {
+    const st = fs.statSync(engine.path);
+    let executable = true;
+    try { fs.accessSync(engine.path, fs.constants.X_OK); } catch { executable = false; }
+    return { exists: true, size: st.size, mtime: st.mtimeMs, executable, dir: path.dirname(engine.path), file: path.basename(engine.path) };
+  } catch {
+    return { exists: false };
+  }
+});
+
+ipcMain.handle('engines:reveal', (_e, id) => {
+  const engine = loadEngines().find((e) => e.id === id);
+  if (engine?.path) shell.showItemInFolder(engine.path);
+});
+
+// A quick benchmark: each position searched for a while with the engine's
+// own options; its speed and depth come back.
+ipcMain.handle('engines:bench', (_e, id, opts) => {
+  const engine = loadEngines().find((e) => e.id === id);
+  if (!engine) throw new Error('Unknown engine');
+  return backend.request('bench', {
+    path: engine.path, args: engine.args ?? [], options: engine.options ?? {},
+    moveTime: Math.round(Number(opts?.movetime) || 1000), fens: Array.isArray(opts?.fens) ? opts.fens.map(String) : [],
+  });
+});
+
+// A variant: a copy of an engine with its own name, options and command
+// line, placed right after the one it was made from.
+ipcMain.handle('engines:clone', (_e, id, name) => {
+  const list = loadEngines();
+  const at = list.findIndex((e) => e.id === id);
+  if (at < 0) throw new Error('Unknown engine');
+  const src = list[at];
+  const taken = new Set(list.map((e) => e.name));
+  const stem = (typeof name === 'string' && name.trim()) || `${src.name.replace(/ \(built-in\)$/, '')} variant`;
+  let copyName = stem;
+  for (let n = 2; taken.has(copyName); n++) copyName = `${stem} ${n}`;
+  const engine = {
+    id: crypto.randomUUID(), name: copyName, parent: src.id,
+    ...(src.builtin || src.base ? { base: src.base ?? src.id } : { path: src.path }),
+    args: [...(src.args ?? [])], options: { ...(src.options ?? {}) },
+    ...(src.group ? { group: src.group } : {}),
+    ...(src.notes ? { notes: src.notes } : {}),
+  };
+  let end = at + 1;
+  while (end < list.length && list[end].parent === src.id) end++;
+  list.splice(end, 0, engine);
+  saveEngines(list);
+  return { engine, engines: loadEngines() };
+});
+
+// Put back an engine just removed (Undo), where it was.
+ipcMain.handle('engines:restore', (_e, engine, index) => {
+  if (!engine?.id || engine.builtin) throw new Error('Nothing to restore');
+  const list = loadEngines();
+  if (list.some((e) => e.id === engine.id)) return list;
+  const keep = ['id', 'name', 'path', 'base', 'parent', 'args', 'options', 'group', 'notes'];
+  const clean = Object.fromEntries(keep.filter((k) => engine[k] !== undefined).map((k) => [k, engine[k]]));
+  list.splice(Math.max(0, Math.min(list.length, Number(index) || list.length)), 0, clean);
+  saveEngines(list);
+  return loadEngines();
 });
 
 ipcMain.handle('engines:probe', (_e, id) => {

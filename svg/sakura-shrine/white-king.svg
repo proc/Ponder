@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 56">
+  <defs>
+    <linearGradient id="body" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f2e4e0"/><stop offset="32%" stop-color="#fffafa"/><stop offset="72%" stop-color="#ebd9d6"/><stop offset="100%" stop-color="#ccb6b4"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffbcd4"/><stop offset="50%" stop-color="#f080a8"/><stop offset="100%" stop-color="#c9547e"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff2ba"/><stop offset="50%" stop-color="#e8b84e"/><stop offset="100%" stop-color="#a87920"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#body); stroke: #40262e; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+      .accent { fill: url(#accent); stroke: #5e2238; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+      .red { fill: #d9413a; stroke: #4f1614; stroke-width: 1.35; stroke-linejoin: round; }
+      .gold { fill: url(#gold); stroke: #573b0c; stroke-width: 1.25; stroke-linejoin: round; }
+      .line { fill: none; stroke: #7a4c5a; stroke-width: 1.15; stroke-linecap: round; }
+      .cleft { fill: none; stroke: #fff4f8; stroke-width: 2.1; stroke-linecap: round; }
+      .dot { fill: #40262e; }
+      .sh { fill: #26141a; opacity: 0.24; }
+    </style>
+  </defs>
+  
+    <ellipse class="sh" cx="22" cy="53.8" rx="17.4" ry="2.0"/>
+    <path class="gold" d="M20.2 2.2h3.6v4.2h4.2v3.6h-4.2v4.4h-3.6V10h-4.2V6.4h4.2V2.2Z"/>
+    <path class="gold" d="M12.2 18.6l-5.4-7.4 8.4 4.2M31.8 18.6l5.4-7.4-8.4 4.2"/>
+    <path class="accent" d="M22 14.8c-6.8 0-12.6 4.2-12.6 10.6 0 4.2 2.2 7.8 4.4 10.4h16.4c2.2-2.6 4.4-6.2 4.4-10.4 0-6.4-5.8-10.6-12.6-10.6Z"/>
+    <path class="body" d="M12.2 35.8h19.6c-.4 4.2-2.2 7.8-4.6 10.8H16.8c-2.4-3-4.2-6.6-4.6-10.8Z"/>
+    <rect class="gold" x="12.0" y="35.0" width="20.0" height="3.0" rx="1.2"/>
+    <rect class="body" x="7" y="46.6" width="30" height="6.2" rx="2.8"/>
+    <path class="line" d="M22 15.6v19.2M10 49.7h24"/>
+</svg>

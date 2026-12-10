@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 38">
+  <defs>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e5e2cc"/>
+      <stop offset="40%" stop-color="#fcfaf0"/>
+      <stop offset="100%" stop-color="#c9c4a6"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee8dc"/>
+      <stop offset="48%" stop-color="#30b8b0"/>
+      <stop offset="100%" stop-color="#197378"/>
+    </linearGradient>
+    <style>
+      .skin { fill: url(#skin); stroke: #233326; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+      .shell { fill: url(#shell); stroke: #174044; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .scute { fill: none; stroke: #fff4c4; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
+      .rim { fill: #f5efd6; stroke: #233326; stroke-width: 1.4; stroke-linejoin: round; }
+      .eye { fill: #1c2920; }
+      .spark { fill: #ffffff; }
+      .smile { fill: none; stroke: #233326; stroke-width: 1.1; stroke-linecap: round; }
+      .sh { fill: #122010; opacity: 0.24; }
+    </style>
+  </defs>
+  <ellipse class="sh" cx="22" cy="35.2" rx="16.5" ry="2.0"/>
+  <!-- Cute pointed tail sticking out back-left -->
+  <path class="skin" d="M8.5 26.8c-2.6.2-4.8-.6-6.2-1.8 1.2 2.4 3.4 4.2 6.4 4.4l-.2-2.6Z"/>
+  <!-- Back & front chunky turtle legs -->
+  <path class="skin" d="M10.2 28.4l-1.2 5.2c-.2.9.5 1.7 1.4 1.7h4.2c.9 0 1.6-.7 1.6-1.6v-5.3H10.2Z"/>
+  <path class="skin" d="M23.0 28.4v5.3c0 .9.7 1.6 1.6 1.6h4.2c.9 0 1.6-.8 1.4-1.7l-1.0-5.2H23.0Z"/>
+  <!-- Extended curved neck + big adorable raised turtle head on the right -->
+  <path class="skin" d="M27.2 23.6c3.2-.6 5.4-2.8 6.8-6.4 1.0-2.6 3.2-4.4 5.8-4.4 2.8 0 4.8 2.0 4.8 4.4 0 2.6-2.0 4.6-4.8 4.6-1.2 0-2.1-.2-2.8-.5-1.2 3.2-3.8 5.6-7.6 6.4l-2.2-4.1Z"/>
+  <!-- Big expressive eye + catchlight + happy little smile -->
+  <circle class="eye" cx="40.2" cy="16.2" r="1.45"/>
+  <circle class="spark" cx="40.6" cy="15.7" r="0.5"/>
+  <path class="smile" d="M40.8 19.6c1.2.2 2.2-.2 3.0-.8"/>
+  <!-- Classic domed tortoise shell with bold hexagonal scute pattern -->
+  <path class="shell" d="M6.8 27.2C6.8 17.6 12.2 11.4 19.2 11.4s12.4 6.2 12.4 15.8H6.8Z"/>
+  <path class="scute" d="M14.8 13.0l-2.6 5.4 3.6 5.8h6.8l3.6-5.8-2.6-5.4M12.2 18.4h14.0M12.2 18.4l-4.2 3.2M26.2 18.4l4.2 3.2M15.8 24.2l-1.8 2.8M22.6 24.2l1.8 2.8"/>
+  <!-- Pale scalloped lower shell rim (plastron) -->
+  <rect class="rim" x="6.0" y="26.2" width="26.4" height="3.2" rx="1.6"/>
+</svg>

@@ -1491,9 +1491,8 @@
       btn.type = 'button';
       btn.className = 'viz-toggle';
       btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="12" r="6" opacity=".55"/><circle cx="12" cy="12" r="9.5" opacity=".3"/><path d="M12 12l5.5-6.5M12 12l-7 3"/></g></svg>';
-      btn.addEventListener('pointerdown', (e) => e.stopPropagation()); // not a drag of the floating window
       btn.addEventListener('click', () => setEnabled(!enabled));
-      head.insertBefore(btn, head.querySelector('.float-toggle'));
+      head.append(btn);
     }
     btn.setAttribute('aria-pressed', String(enabled));
     btn.title = enabled ? 'Show the engine\'s lines' : 'Visualize the engine\'s search';

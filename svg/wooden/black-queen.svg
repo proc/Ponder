@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 52">
+  <defs>
+    <linearGradient id="wood" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2c170c"/>
+      <stop offset="28%" stop-color="#6b442b"/>
+      <stop offset="60%" stop-color="#3c2213"/>
+      <stop offset="100%" stop-color="#190c06"/>
+    </linearGradient>
+    <style>
+      .body { fill: url(#wood); stroke: #110703; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+      .line { fill: none; stroke: #dcb982; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; opacity: 0.88; }
+      .hi { fill: none; stroke: #a8764c; stroke-width: 1.05; stroke-linecap: round; opacity: 0.6; }
+      .dot { fill: #e8c78e; }
+      .sh { fill: #0d0502; opacity: 0.30; }
+    </style>
+  </defs>
+  
+  <ellipse class="sh" cx="22" cy="49.8" rx="17.2" ry="2.0"/>
+  <circle class="body" cx="5.2" cy="14.2" r="2.6"/>
+  <circle class="body" cx="13.2" cy="8.2" r="2.7"/>
+  <circle class="body" cx="22" cy="5.8" r="2.9"/>
+  <circle class="body" cx="30.8" cy="8.2" r="2.7"/>
+  <circle class="body" cx="38.8" cy="14.2" r="2.6"/>
+  <path class="body" d="M6.4 16.8l6 15.8h19.2l6-15.8-7.4 8.2-1.8-13.8-6.4 12.2-6.4-12.2-1.8 13.8-7.4-8.2Z"/>
+  <path class="body" d="M11.6 32.6h20.8c-.4 4.2-2.2 7.8-4.8 10.6H16.4c-2.6-2.8-4.4-6.4-4.8-10.6Z"/>
+  <rect class="body" x="7" y="43.2" width="30" height="5.8" rx="2.6"/>
+  <path class="line" d="M12.6 35.8h18.8M14.2 39.2h15.6M10 46.1h24"/>
+  <path class="hi" d="M14.6 18.5l1.5 11.2"/>
+</svg>
