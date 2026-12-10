@@ -793,9 +793,14 @@
                   <p class="lx-foot lx-seek-state" id="lx-seek-state" hidden></p>
                   <div id="lx-outgoing" class="lx-list"></div>
                 </section>
-                <section class="lx-section" id="lx-tourneys-sec" hidden>
-                  <h4 class="lx-group" title="Tournaments your bot joined by itself (Settings → Lichess → Join tournaments automatically). Lichess pairs it there; your engine plays those games.">Tournaments <span class="count" id="lx-tourneys-count"></span></h4>
+                <section class="lx-section lx-tourneys" id="lx-tourneys-sec">
+                  <div class="lx-view-head">
+                    <h4 class="lx-group" title="Tournaments your bot may play in: Arenas that allow bots, and the Arenas and Swiss tournaments of the bot's teams. Once it has joined, Lichess pairs it there and your engine plays those games.">Bot tournaments <span class="count" id="lx-tourneys-count"></span></h4>
+                    <label class="check lx-auto" title="Join every tournament listed here by itself, as they appear (same as Settings → Lichess → Join tournaments automatically). A tournament you leave by hand is not joined again by itself."><input type="checkbox" id="lx-tourneys-auto"> Join automatically</label>
+                    <button type="button" class="small icon-btn" id="lx-tourneys-refresh" title="Look for tournaments again now" aria-label="Refresh">↻</button>
+                  </div>
                   <div id="lx-tourneys" class="lx-list"></div>
+                  <p class="lx-foot lx-empty" id="lx-tourneys-empty">No tournament open to your bot right now. Arenas that allow bots show up here, from Lichess's schedule and from your bot's teams (join a team such as <a href="https://lichess.org/team/lichess-bots" class="lx-ext" id="lx-tourneys-team">Lichess Bots</a> on Lichess to see theirs). Looked at every two minutes.</p>
                 </section>
                 <section class="lx-section">
                   <h4 class="lx-group">Games</h4>
@@ -1474,7 +1479,7 @@
         <p class="hint" id="ls-token-note"></p>
         <label class="row">Engine <select id="ls-engine"></select></label>
         <label class="check" title="After its move the engine keeps thinking, about the reply it expects (UCI pondering). Engines that cannot ponder are left idle."><input type="checkbox" id="ls-ponder"> Think on the opponent's time (ponder)</label>
-        <label class="check" title="Join every tournament your bot may play in: Arenas that allow bots, and the Arenas and Swiss tournaments of the bot's teams. Your engine plays the games Lichess pairs it in. Needs a token with the tournament:write permission. Turned off, the bot leaves the tournaments it joined."><input type="checkbox" id="ls-tournaments"> Join tournaments automatically</label>
+        <label class="check" title="Join every tournament your bot may play in: Arenas that allow bots, and the Arenas and Swiss tournaments of the bot's teams. Your engine plays the games Lichess pairs it in. Needs a token with the tournament:write permission. Turned off, the bot leaves the tournaments it joined by itself (those you joined by hand stay). The Bot tab lists them under Bot tournaments."><input type="checkbox" id="ls-tournaments"> Join tournaments automatically</label>
         <label class="row" title="A challenge you or your engine sent is withdrawn when it has had no answer for this long. 0: it waits until it is answered or you cancel it.">Withdraw a sent challenge after <input type="number" id="ls-challenge-timeout" min="0" max="3600" step="5" class="narrow"> seconds without an answer</label>
         <label class="check"><input type="checkbox" id="ls-autoconnect"> Connect when Ponder starts</label>
         <div class="ls-status">

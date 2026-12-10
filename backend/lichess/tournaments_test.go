@@ -52,6 +52,9 @@ func TestJoinTournaments(t *testing.T) {
 	if !s.JoinTournaments {
 		t.Error("status does not say tournaments are joined")
 	}
+	if len(s.Tournaments) != 3 {
+		t.Fatalf("listed %+v", s.Tournaments)
+	}
 	for _, tv := range s.Tournaments {
 		switch tv.ID {
 		case "botarena", "swiss1":
@@ -83,7 +86,8 @@ func TestJoinTournaments(t *testing.T) {
 		return played == 2
 	})
 
-	// Turned off, the bot leaves them.
+	// Turned off, the bot leaves the tournaments it joined by itself, and
+	// still lists them.
 	h.bot.SetTournaments(false)
 	deadline := time.Now().Add(5 * time.Second)
 	for !(h.fake.WasWithdrawn("botarena") && h.fake.WasWithdrawn("swiss1")) {
@@ -95,20 +99,82 @@ func TestJoinTournaments(t *testing.T) {
 	if h.fake.WasWithdrawn("refuser") {
 		t.Error("withdrew from a tournament it never joined")
 	}
-	if s := h.bot.Status(); s.JoinTournaments || len(s.Tournaments) != 0 {
-		t.Errorf("after turning off: %+v %+v", s.JoinTournaments, s.Tournaments)
+	s = h.waitFor("nothing joined", func(s Status) bool {
+		for _, tv := range s.Tournaments {
+			if tv.Joined {
+				return false
+			}
+		}
+		return !s.JoinTournaments && len(s.Tournaments) == 3
+	})
+}
+
+func joined(s Status, id string) bool {
+	for _, tv := range s.Tournaments {
+		if tv.ID == id {
+			return tv.Joined
+		}
+	}
+	return false
+}
+
+// Off, the bot lists tournaments but joins none by itself; one joined by
+// hand and then left is not joined again by itself, and one joined by hand
+// stays when joining by itself is turned off.
+func TestTournamentsByHand(t *testing.T) {
+	h := newHarness(t, Policy{MaxGames: 1})
+	h.fake.Arenas = []map[string]any{arena("a1", 10, true, 180), arena("a2", 10, true, 300)}
+	h.connect()
+	h.waitFor("the arenas to be listed", func(s Status) bool { return len(s.Tournaments) == 2 })
+	time.Sleep(300 * time.Millisecond)
+	if n := h.fake.JoinCount("a1") + h.fake.JoinCount("a2"); n != 0 {
+		t.Fatalf("joined %d times while off", n)
+	}
+
+	if err := h.bot.JoinTournament("a1"); err != nil {
+		t.Fatal(err)
+	}
+	if !joined(h.bot.Status(), "a1") {
+		t.Fatal("a1 not joined by hand")
+	}
+	if err := h.bot.LeaveTournament("a1"); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.bot.Status(); joined(s, "a1") || !h.fake.WasWithdrawn("a1") {
+		t.Fatal("a1 not left")
+	}
+	if err := h.bot.JoinTournament("a2"); err != nil {
+		t.Fatal(err)
+	}
+
+	// On: a1 (left by hand) is not joined again.
+	h.bot.SetTournaments(true)
+	time.Sleep(500 * time.Millisecond)
+	h.bot.RefreshTournaments()
+	time.Sleep(500 * time.Millisecond)
+	if n := h.fake.JoinCount("a1"); n != 1 {
+		t.Errorf("a1 joined %d times; want only the join by hand", n)
+	}
+	// Off: a2, joined by hand, stays.
+	h.bot.SetTournaments(false)
+	time.Sleep(300 * time.Millisecond)
+	if h.fake.WasWithdrawn("a2") || !joined(h.bot.Status(), "a2") {
+		t.Error("left a tournament joined by hand when joining by itself was turned off")
+	}
+	if err := h.bot.JoinTournament("nope"); err == nil {
+		t.Error("joined a tournament that is not listed")
 	}
 }
 
-// Off, the bot joins nothing.
+// Turned on while connected, the bot joins at once.
 func TestTournamentsOff(t *testing.T) {
 	h := newHarness(t, Policy{MaxGames: 1})
 	h.fake.Arenas = []map[string]any{arena("botarena", 20, true, 180)}
 	h.connect()
-	time.Sleep(500 * time.Millisecond)
+	h.waitFor("the arena to be listed", func(s Status) bool { return len(s.Tournaments) == 1 })
 	if n := h.fake.JoinCount("botarena"); n != 0 {
 		t.Errorf("joined %d times while off", n)
 	}
 	h.bot.SetTournaments(true)
-	h.waitFor("the arena to be joined", func(s Status) bool { return len(s.Tournaments) == 1 && s.Tournaments[0].Joined })
+	h.waitFor("the arena to be joined", func(s Status) bool { return joined(s, "botarena") })
 }

@@ -1248,6 +1248,8 @@ type runner struct {
 	tbDraw  map[int]bool
 	// Moves sent with a draw offer.
 	drawOffers int
+	// Where each move's time goes, for the latency log.
+	lat gameLatency
 }
 
 func newRunner(b *Bot, id string, info *GameInfo) *runner {
@@ -1555,6 +1557,7 @@ func parseMove(pos *chess.Position, s string) (chess.Move, error) {
 }
 
 func (r *runner) onState(st GameState) {
+	recv := time.Now()
 	b := r.b
 	b.mu.Lock()
 	pos := r.start
@@ -1576,9 +1579,19 @@ func (r *runner) onState(st GameState) {
 	var bye []chatSend
 	var end BotGameEnd // the engine's game is over: for its last chat message
 	hasEnd := false
+	ourClock, ourInc := st.WTime, st.WInc
+	if r.color == chess.Black {
+		ourClock, ourInc = st.BTime, st.BInc
+	}
+	if r.play {
+		r.lat.clock(ourClock, ourInc)
+	}
 	if ended && !r.finished {
 		r.finished = true
 		r.result, r.reason = resultOf(st)
+		if r.play {
+			r.lat.summary(r.id, r.opponent().DisplayName(), r.tc, r.result)
+		}
 		if r.play && r.result != "*" && b.hooks.Save != nil {
 			save, _ = r.pgnLocked()
 		}
@@ -1598,6 +1611,14 @@ func (r *runner) onState(st GameState) {
 	for _, c := range cmds {
 		if c == "ponderhit" {
 			hitPly = len(r.moves)
+		}
+	}
+	// The engine is told to find our move: time it on its way to Lichess.
+	if r.play {
+		for _, c := range cmds {
+			if c == "ponderhit" || (strings.HasPrefix(c, "go ") && !strings.HasPrefix(c, "go ponder")) {
+				r.lat.started(len(r.moves), c == "ponderhit", ourClock, recv, time.Now())
+			}
 		}
 	}
 	finished := r.finished
@@ -1751,6 +1772,7 @@ func resultOf(st GameState) (result, reason string) {
 }
 
 func (r *runner) onBestMove(move string) {
+	at := time.Now()
 	b := r.b
 	b.mu.Lock()
 	switch {
@@ -1777,6 +1799,12 @@ func (r *runner) onBestMove(move string) {
 	saidOK := false
 	show := false
 	playable := !stale && move != "" && move != "(none)" && move != "0000"
+	var timing *moveTiming
+	if playable {
+		if timing = r.lat.answered(ply, at); timing != nil {
+			timing.move = move
+		}
+	}
 	draw := false
 	if playable {
 		if draw = r.offerDrawLocked(); draw {
@@ -1810,6 +1838,9 @@ func (r *runner) onBestMove(move string) {
 	if show && b.hooks.Emit != nil {
 		b.hooks.Emit("engineInfo", chosen)
 	}
+	if timing != nil {
+		timing.sending = time.Now()
+	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		err = client.Move(ctx, r.id, move, draw)
@@ -1824,6 +1855,12 @@ func (r *runner) onBestMove(move string) {
 	}
 	if err != nil && ctx.Err() == nil {
 		r.setMessage(fmt.Sprintf("Could not play %s: %v", move, err))
+	}
+	if err == nil && timing != nil {
+		timing.posted = time.Now()
+		b.mu.Lock()
+		r.lat.posted(r.id, timing)
+		b.mu.Unlock()
 	}
 	// Played: what the engine made of it, for its chat remarks.
 	if err == nil && saidOK && b.hooks.Emit != nil {

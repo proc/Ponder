@@ -3,6 +3,7 @@ package lichess
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,12 +12,14 @@ import (
 	"time"
 )
 
-// Joining tournaments: while Config.Tournaments is on, the bot looks for
-// tournaments it may play in and joins them. Lichess lets bots into Arenas
-// created with "bots allowed" (botsAllowed), listed among Lichess's own
-// tournaments or those of a team the bot belongs to, and into the Swiss
-// tournaments of its teams. Once joined, Lichess pairs the bot and sends the
-// games as gameStart events, which the engine plays.
+// Bot tournaments: while connected, the bot looks for the tournaments it
+// may play in. Lichess lets bots into Arenas created with "bots allowed"
+// (botsAllowed), listed among Lichess's own tournaments or those of a team
+// the bot belongs to, and into the Swiss tournaments of its teams. They are
+// listed for the UI, where each can be joined or left by hand; while
+// Config.Tournaments is on, the bot also joins every one by itself. Once
+// joined, Lichess pairs the bot and sends the games as gameStart events,
+// which the engine plays.
 
 const (
 	tourneyScanEvery = 2 * time.Minute
@@ -31,30 +34,50 @@ const (
 	tourneyPerTeam  = 30
 )
 
-// TournamentView describes a tournament the bot joined, or tried to, to the UI.
+// TournamentView describes a tournament open to the bot to the UI.
 type TournamentView struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"` // arena, swiss
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	TC       string `json:"tc"`
-	Started  bool   `json:"started"`
-	Joined   bool   `json:"joined"`
-	Error    string `json:"error,omitempty"` // why Lichess did not take the bot
-	StartsAt int64  `json:"startsAt,omitempty"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"` // arena, swiss
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	TC      string `json:"tc"`
+	Speed   string `json:"speed"`
+	Variant string `json:"variant"`
+	Rated   bool   `json:"rated"`
+	Team    string `json:"team,omitempty"` // the team it was found through
+	Players int    `json:"players"`
+	Started bool   `json:"started"`
+	Joined  bool   `json:"joined"`
+	// Left by hand: not joined again by itself until joined by hand.
+	Left       bool   `json:"left,omitempty"`
+	Error      string `json:"error,omitempty"` // why Lichess did not take the bot
+	StartsAt   int64  `json:"startsAt,omitempty"`
+	FinishesAt int64  `json:"finishesAt,omitempty"`
+	// Swiss: the round now, and how many.
+	Round  int `json:"round,omitempty"`
+	Rounds int `json:"rounds,omitempty"`
 }
 
 // tourney is a tournament the bot found. Guarded by Bot.mu.
 type tourney struct {
-	id, kind, name, team string
-	limit, increment     int
-	startsAt, finishesAt time.Time
-	started              bool
-	joined               bool
-	err                  string
-	retryAt              time.Time
-	pinged               time.Time
-	seen                 bool // in the latest scan
+	id, kind, name   string
+	team             string // the team it was found through
+	battle           bool   // a team battle: joined for team
+	variant          string
+	limit, increment int
+	rated            bool
+	players          int
+	round, rounds    int
+	startsAt         time.Time
+	finishesAt       time.Time
+	started          bool
+	joined           bool
+	auto             bool // joined by the bot itself (not by hand)
+	left             bool // left by hand
+	err              string
+	retryAt          time.Time
+	pinged           time.Time
+	seen             bool // in the latest scan
 }
 
 func (t *tourney) path() string {
@@ -73,6 +96,8 @@ type arenaInfo struct {
 		Increment int `json:"increment"`
 	} `json:"clock"`
 	Variant     Variant         `json:"variant"`
+	Rated       bool            `json:"rated"`
+	NbPlayers   int             `json:"nbPlayers"`
 	Status      int             `json:"status"` // 10 created, 20 started, 30 finished
 	StartsAt    int64           `json:"startsAt"`
 	FinishesAt  int64           `json:"finishesAt"`
@@ -91,33 +116,120 @@ type swissInfo struct {
 		Limit     int `json:"limit"`
 		Increment int `json:"increment"`
 	} `json:"clock"`
-	Variant  string `json:"variant"`
-	Status   string `json:"status"` // created, started, finished
-	StartsAt string `json:"startsAt"`
+	Variant   string `json:"variant"`
+	Rated     bool   `json:"rated"`
+	NbPlayers int    `json:"nbPlayers"`
+	Round     int    `json:"round"`
+	NbRounds  int    `json:"nbRounds"`
+	Status    string `json:"status"` // created, started, finished
+	StartsAt  string `json:"startsAt"`
 }
 
-// SetTournaments turns joining tournaments on or off. Turned off, the bot
-// leaves the tournaments it joined.
+// SetTournaments turns joining tournaments by itself on or off. Turned off,
+// the bot leaves the tournaments it joined by itself; those joined by hand
+// stay.
 func (b *Bot) SetTournaments(on bool) {
 	b.mu.Lock()
 	was := b.cfg.Tournaments
 	b.cfg.Tournaments = on
-	wake := b.tourneyWake
-	b.mu.Unlock()
-	switch {
-	case on && !was && wake != nil:
-		select {
-		case wake <- struct{}{}:
-		default:
+	var leave []*tourney
+	if !on && was {
+		for _, t := range b.tourneys {
+			if t.joined && t.auto {
+				leave = append(leave, t)
+			}
 		}
-	case !on && was:
-		go b.leaveTournaments()
+	}
+	client := b.client
+	b.mu.Unlock()
+	if on && !was {
+		b.RefreshTournaments()
+	}
+	if len(leave) > 0 && client != nil {
+		go func() {
+			for _, t := range leave {
+				b.withdraw(client, t)
+			}
+			b.emit()
+		}()
 	}
 	b.emit()
 }
 
+// RefreshTournaments looks for tournaments again now.
+func (b *Bot) RefreshTournaments() {
+	b.mu.Lock()
+	wake := b.tourneyWake
+	b.mu.Unlock()
+	if wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// JoinTournament joins a tournament listed, by hand.
+func (b *Bot) JoinTournament(id string) error {
+	client, err := b.connected()
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	t, gen := b.tourneys[id], b.gen
+	if t != nil {
+		t.left = false
+	}
+	b.mu.Unlock()
+	if t == nil {
+		return errors.New("that tournament is no longer listed")
+	}
+	err = b.joinTournament(context.Background(), gen, client, t, false)
+	b.emit()
+	if err != nil {
+		return fmt.Errorf("Lichess did not let the bot join %s: %s", t.name, joinErrorText(err))
+	}
+	return nil
+}
+
+// LeaveTournament leaves a tournament (pauses, in a started Arena). The bot
+// does not join it again by itself.
+func (b *Bot) LeaveTournament(id string) error {
+	client, err := b.connected()
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	t := b.tourneys[id]
+	b.mu.Unlock()
+	if t == nil {
+		return errors.New("that tournament is no longer listed")
+	}
+	err = b.withdraw(client, t)
+	b.mu.Lock()
+	if err == nil {
+		t.left = true
+	}
+	b.mu.Unlock()
+	b.emit()
+	return err
+}
+
+// withdraw leaves one tournament.
+func (b *Bot) withdraw(client *Client, t *tourney) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err := client.call(ctx, "POST", t.path()+"/withdraw", url.Values{}, nil)
+	cancel()
+	if err == nil {
+		b.mu.Lock()
+		t.joined, t.auto = false, false
+		b.mu.Unlock()
+	}
+	return err
+}
+
 // leaveTournaments withdraws from every tournament the bot joined (pausing
-// in a started Arena) and forgets them.
+// in a started Arena) and forgets them all: on disconnecting.
 func (b *Bot) leaveTournaments() {
 	b.mu.Lock()
 	client := b.client
@@ -133,14 +245,13 @@ func (b *Bot) leaveTournaments() {
 		return
 	}
 	for _, t := range joined {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		client.call(ctx, "POST", t.path()+"/withdraw", url.Values{}, nil)
-		cancel()
+		b.withdraw(client, t)
 	}
-	b.emit()
 }
 
-// followTournaments looks for tournaments to join until ctx ends.
+// followTournaments keeps the list of tournaments up to date, joins them
+// while that is on, and keeps the bot paired in started Arenas, until ctx
+// ends.
 func (b *Bot) followTournaments(ctx context.Context, gen int) {
 	b.mu.Lock()
 	wake := make(chan struct{}, 1)
@@ -151,18 +262,16 @@ func (b *Bot) followTournaments(ctx context.Context, gen int) {
 	defer tick.Stop()
 	for {
 		b.mu.Lock()
-		on, current := b.cfg.Tournaments, gen == b.gen
+		current := gen == b.gen
 		b.mu.Unlock()
 		if !current {
 			return
 		}
-		if on && time.Since(lastScan) >= tourneyScanEvery {
+		if time.Since(lastScan) >= tourneyScanEvery {
 			lastScan = time.Now()
 			b.scanTournaments(ctx, gen)
 		}
-		if on {
-			b.pingTournaments(ctx, gen)
-		}
+		b.pingTournaments(ctx, gen)
 		select {
 		case <-ctx.Done():
 			return
@@ -173,7 +282,8 @@ func (b *Bot) followTournaments(ctx context.Context, gen int) {
 	}
 }
 
-// scanTournaments finds the tournaments the bot may join, and joins them.
+// scanTournaments lists the tournaments the bot may join, and joins them
+// while that is on.
 func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 	b.mu.Lock()
 	client, acct := b.client, b.account
@@ -207,7 +317,7 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		client.stream(cctx, client.HTTP, fmt.Sprintf("/api/team/%s/swiss?max=%d", url.PathEscape(team), tourneyPerTeam), func(line []byte) error {
 			var s swissInfo
 			if json.Unmarshal(line, &s) == nil {
-				b.addSwiss(found, s)
+				b.addSwiss(found, s, team)
 			}
 			return nil
 		})
@@ -218,7 +328,7 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 	}
 
 	b.mu.Lock()
-	if gen != b.gen || !b.cfg.Tournaments {
+	if gen != b.gen {
 		b.mu.Unlock()
 		return
 	}
@@ -235,10 +345,11 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 			t = f
 			b.tourneys[id] = t
 		} else {
-			t.name, t.started, t.startsAt, t.finishesAt = f.name, f.started, f.startsAt, f.finishesAt
+			t.name, t.started, t.players, t.round = f.name, f.started, f.players, f.round
+			t.startsAt, t.finishesAt = f.startsAt, f.finishesAt
 		}
 		t.seen = true
-		if !t.joined && time.Now().After(t.retryAt) {
+		if b.cfg.Tournaments && !t.joined && !t.left && time.Now().After(t.retryAt) {
 			join = append(join, t)
 		}
 	}
@@ -251,7 +362,7 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 	b.mu.Unlock()
 
 	for _, t := range join {
-		b.joinTournament(ctx, gen, client, t)
+		b.joinTournament(ctx, gen, client, t, true)
 	}
 	b.emit()
 }
@@ -301,43 +412,47 @@ func (b *Bot) addArena(found map[string]*tourney, a arenaInfo, team string) {
 	if !b.tourneyPlayable(a.Variant.Key, a.Clock.Limit, a.Clock.Increment, pos) {
 		return
 	}
-	t := &tourney{id: a.ID, kind: "arena", name: a.FullName, limit: a.Clock.Limit, increment: a.Clock.Increment,
+	t := &tourney{id: a.ID, kind: "arena", name: a.FullName, team: team, variant: a.Variant.Key,
+		limit: a.Clock.Limit, increment: a.Clock.Increment, rated: a.Rated, players: a.NbPlayers,
 		started: a.Status == 20, startsAt: time.UnixMilli(a.StartsAt), finishesAt: time.UnixMilli(a.FinishesAt)}
 	if a.TeamBattle != nil {
 		// A team battle needs a team to play for: the one it was found
 		// through, if that one takes part.
+		in := false
 		for _, tm := range a.TeamBattle.Teams {
-			if team != "" && strings.EqualFold(tm, team) {
-				t.team = tm
-			}
+			in = in || (team != "" && strings.EqualFold(tm, team))
 		}
-		if t.team == "" {
+		if !in {
 			return
 		}
+		t.battle = true
 	}
 	found[a.ID] = t
 }
 
-func (b *Bot) addSwiss(found map[string]*tourney, s swissInfo) {
+func (b *Bot) addSwiss(found map[string]*tourney, s swissInfo, team string) {
 	if s.ID == "" || (s.Status != "created" && s.Status != "started") || found[s.ID] != nil {
 		return
 	}
 	if !b.tourneyPlayable(s.Variant, s.Clock.Limit, s.Clock.Increment, false) {
 		return
 	}
-	t := &tourney{id: s.ID, kind: "swiss", name: s.Name, limit: s.Clock.Limit, increment: s.Clock.Increment, started: s.Status == "started"}
+	t := &tourney{id: s.ID, kind: "swiss", name: s.Name, team: team, variant: s.Variant,
+		limit: s.Clock.Limit, increment: s.Clock.Increment, rated: s.Rated, players: s.NbPlayers,
+		round: s.Round, rounds: s.NbRounds, started: s.Status == "started"}
 	if at, err := time.Parse(time.RFC3339, s.StartsAt); err == nil {
 		t.startsAt = at
 	}
 	found[s.ID] = t
 }
 
-// joinTournament joins one tournament (Lichess refuses when the bot does
-// not meet its conditions: that is remembered, and asked again later).
-func (b *Bot) joinTournament(ctx context.Context, gen int, client *Client, t *tourney) {
+// joinTournament joins one tournament, by itself (auto) or by hand. When
+// Lichess refuses (the bot does not meet its conditions), that is
+// remembered, and the bot asks again later.
+func (b *Bot) joinTournament(ctx context.Context, gen int, client *Client, t *tourney, auto bool) error {
 	form := url.Values{}
 	if t.kind == "arena" {
-		if t.team != "" {
+		if t.battle {
 			form.Set("team", t.team)
 		}
 		if t.started && b.roomForGame() {
@@ -350,28 +465,28 @@ func (b *Bot) joinTournament(ctx context.Context, gen int, client *Client, t *to
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if gen != b.gen {
-		return
+		return err
 	}
 	if err != nil {
 		t.err, t.retryAt = joinErrorText(err), time.Now().Add(tourneyRetry)
-		return
+		return err
 	}
-	t.joined, t.err = true, ""
+	t.joined, t.err, t.auto = true, "", auto
 	if form.Get("pairMeAsap") != "" {
 		t.pinged = time.Now()
 	}
+	return nil
 }
 
 func joinErrorText(err error) string {
 	var api *APIError
-	if e, ok := err.(*APIError); ok {
-		api = e
-	}
-	if api != nil && (api.Status == http.StatusForbidden || api.Status == http.StatusUnauthorized) && strings.Contains(strings.ToLower(api.Message), "scope") {
-		return "the API token lacks the tournament:write permission: create a new token with it"
-	}
-	if api != nil && api.Message != "" {
-		return api.Message
+	if errors.As(err, &api) {
+		if (api.Status == http.StatusForbidden || api.Status == http.StatusUnauthorized) && strings.Contains(strings.ToLower(api.Message), "scope") {
+			return "the API token lacks the tournament:write permission: create a new token with it"
+		}
+		if api.Message != "" {
+			return api.Message
+		}
 	}
 	return err.Error()
 }
@@ -409,7 +524,7 @@ func (b *Bot) pingTournaments(ctx context.Context, gen int) {
 	b.mu.Unlock()
 	for _, t := range due {
 		form := url.Values{"pairMeAsap": {"true"}}
-		if t.team != "" {
+		if t.battle {
 			form.Set("team", t.team)
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -418,8 +533,8 @@ func (b *Bot) pingTournaments(ctx context.Context, gen int) {
 	}
 }
 
-// tournamentViewsLocked lists the tournaments for the UI, joined first,
-// then by start.
+// tournamentViewsLocked lists the tournaments for the UI: joined first,
+// then under way, then by start.
 func (b *Bot) tournamentViewsLocked() []TournamentView {
 	base := strings.TrimRight(b.cfg.BaseURL, "/")
 	if base == "" {
@@ -431,16 +546,27 @@ func (b *Bot) tournamentViewsLocked() []TournamentView {
 		if t.kind == "swiss" {
 			page = "/swiss/"
 		}
-		v := TournamentView{ID: t.id, Kind: t.kind, Name: t.name, URL: base + page + t.id, Started: t.started, Joined: t.joined, Error: t.err,
-			TC: fmt.Sprintf("%g+%d", float64(t.limit)/60, t.increment)}
+		v := TournamentView{ID: t.id, Kind: t.kind, Name: t.name, URL: base + page + t.id, Team: t.team,
+			TC: fmt.Sprintf("%g+%d", float64(t.limit)/60, t.increment), Speed: SpeedOf(t.limit, t.increment),
+			Variant: t.variant, Rated: t.rated, Players: t.players, Started: t.started, Joined: t.joined,
+			Left: t.left, Error: t.err, Round: t.round, Rounds: t.rounds}
+		if v.Variant == "" {
+			v.Variant = "standard"
+		}
 		if !t.startsAt.IsZero() {
 			v.StartsAt = t.startsAt.UnixMilli()
+		}
+		if !t.finishesAt.IsZero() {
+			v.FinishesAt = t.finishesAt.UnixMilli()
 		}
 		out = append(out, v)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Joined != out[j].Joined {
 			return out[i].Joined
+		}
+		if out[i].Started != out[j].Started {
+			return out[i].Started
 		}
 		if out[i].StartsAt != out[j].StartsAt {
 			return out[i].StartsAt < out[j].StartsAt

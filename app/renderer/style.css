@@ -2277,7 +2277,7 @@ body.zen #float-tray { display: none; }
 /* Challenges sent: a small window floating over the app, one block per
    challenge with how it stands. */
 .float-win {
-  position: fixed; z-index: var(--float-z, 41); width: min(21rem, calc(100vw - 1rem)); max-height: calc(100vh - 1rem);
+  position: fixed; z-index: var(--float-z, 41); width: min(28rem, calc(100vw - 1rem)); max-height: calc(100vh - 1rem);
   display: flex; flex-direction: column; overflow: hidden;
   box-shadow: 0 0 0 1px var(--sep), 0 12px 36px rgb(0 0 0 / .3);
 }
@@ -2565,6 +2565,10 @@ details input { width: 100%; margin-top: 0.45rem; font: 0.85rem var(--mono); }
 .lx-status { font-size: 0.88rem; }
 .lx-row.live .lx-status { color: var(--text); font-weight: 600; }
 .lx-actions { margin-left: auto; display: inline-flex; gap: 0.3rem; align-items: center; }
+/* Bot tournaments: the name on a line of its own, then what it is, its state and Join/Leave. */
+.lx-row.tourney .lx-who { flex-basis: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-tourneys .lx-view-head .lx-auto { margin-left: auto; }
+.lx-tourneys .lx-view-head > :last-child { margin-left: 0; }
 .lx-actions a { font-size: 0.85rem; }
 .lx-onboard { font-size: 0.85rem; color: var(--highlight); font-weight: 600; }
 .lx-seek-games { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
@@ -3412,8 +3416,10 @@ body.puzzling .player { visibility: hidden; }
 .pl-account { font-size: 0.8rem; color: var(--muted); }
 .pl-bio { font-size: 0.82rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 /* Rating history: White's player blue, Black's orange (validated pair). */
-.player-pop { --pl-white: #2a78d6; --pl-black: #eb6834; }
-[data-theme="cyberpunk"] .player-pop, [data-theme="obsidian"] .player-pop, [data-theme="dusk"] .player-pop, [data-theme="wooden"] .player-pop, [data-theme="mystical-forest"] .player-pop, [data-theme="sakura-shrine"] .player-pop, [data-theme="clockwork-steampunk"] .player-pop { --pl-white: #3987e5; --pl-black: #d95926; }
+/* The rating chart's line colours, for every place it shows (the hover card,
+   the opponent card, the bot's own card). */
+:root { --pl-white: #2a78d6; --pl-black: #eb6834; }
+:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) { --pl-white: #3987e5; --pl-black: #d95926; }
 .pl-chart { margin-top: 0.7rem; }
 .pl-chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; margin-bottom: 0.3rem; }
 .pl-chart-title { font-weight: 700; font-size: 0.9rem; }
@@ -3817,7 +3823,7 @@ body {
     radial-gradient(24rem 18rem at 100% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
     var(--panel);
 }
-:root:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body {
+:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body {
   --glass-solid: clamp(calc(4% * var(--glass-k, 1)), calc(90% - var(--glass-t, 48%)), 100%);
   --glass-edge: color-mix(in srgb, #fff 12%, transparent);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 10px 28px rgb(0 0 0 / .3);
@@ -4250,10 +4256,10 @@ body.glass-board #board::after {
 /* The pieces are glass images, made once per theme (makeGlassPiece in
    renderer.js): nothing on them to redraw while they slide. */
 /* Dark themes: a deeper wash, a softer rim. */
-:root:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body.glass-board #board::after {
+:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body.glass-board #board::after {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16), inset 0 1.5px 0 rgb(255 255 255 / .28);
 }
-:root:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body.glass-board .square {
+:is([data-theme="cyberpunk"], [data-theme="obsidian"], [data-theme="dusk"], [data-theme="wooden"], [data-theme="mystical-forest"], [data-theme="sakura-shrine"], [data-theme="clockwork-steampunk"]) body.glass-board .square {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 0.5px rgb(255 255 255 / .05);
 }
 

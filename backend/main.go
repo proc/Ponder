@@ -1188,6 +1188,18 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			return nil, err
 		}
 		return nil, bot.ReloadEngine(a.ID, a.Engine)
+	case "lichessTournamentJoin", "lichessTournamentLeave":
+		var a struct{ ID string }
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		if req.Cmd == "lichessTournamentJoin" {
+			return nil, bot.JoinTournament(a.ID)
+		}
+		return nil, bot.LeaveTournament(a.ID)
+	case "lichessTournamentsRefresh":
+		bot.RefreshTournaments()
+		return nil, nil
 	case "lichessPlay":
 		var a struct{ ID string }
 		if err := decode(&a); err != nil {

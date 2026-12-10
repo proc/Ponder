@@ -303,23 +303,7 @@ function renderLichess() {
     el('span', { className: 'lx-actions' }, [lxButton('Cancel', () => lichessCommand('lichessCancel', { id: c.id })), ...chDismissButton(c.id, 'engine')]),
   ])));
 
-  // Tournaments the bot joined, or that would not take it.
-  const tourneys = s.joinTournaments ? (s.tournaments ?? []) : [];
-  $('#lx-tourneys-sec').hidden = tourneys.length === 0;
-  $('#lx-tourneys-count').textContent = String(tourneys.filter((t) => t.joined).length);
-  $('#lx-tourneys').replaceChildren(...tourneys.map((t) => {
-    let status;
-    if (!t.joined) status = `Not joined: ${t.error || 'waiting to ask'}`;
-    else if (t.started) status = 'Joined · under way';
-    else if (t.startsAt) status = `Joined · starts ${new Date(t.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    else status = 'Joined';
-    return el('div', { className: 'lx-row tourney' + (t.joined ? '' : ' idle') }, [
-      el('span', { className: 'lx-who', textContent: t.name || t.id }),
-      el('span', { className: 'lx-meta', textContent: [t.kind === 'swiss' ? 'Swiss' : 'Arena', t.tc].join(' · ') }),
-      el('span', { className: 'lx-status', textContent: status }),
-      el('span', { className: 'lx-actions' }, [lxLink(t.url, 'Lichess ↗', 'Open the tournament on Lichess')]),
-    ]);
-  }));
+  renderBotTournaments(s);
 
   // Games, newest first.
   $('#lx-games-empty').hidden = s.games.length > 0;
@@ -482,6 +466,61 @@ $('#lx-auto').onchange = async (e) => {
     if (!ok) { e.target.checked = false; return; }
   }
   if (!(await lichessCommand('lichessAutoAccept', { on }))) e.target.checked = !on;
+};
+
+// Bot tournaments: those open to the bot, joined or not, with Join and
+// Leave; the backend looks for them every two minutes while connected.
+function tourneyTime(ms) {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${time}`;
+}
+
+function tourneyStatus(t) {
+  const when = t.started
+    ? (t.kind === 'swiss' ? (t.rounds ? `round ${t.round} of ${t.rounds}` : 'under way') : (t.finishesAt ? `ends ${tourneyTime(t.finishesAt)}` : 'under way'))
+    : (t.startsAt ? `starts ${tourneyTime(t.startsAt)}` : 'not started');
+  if (t.joined) return `${t.started ? 'Playing' : 'Joined'} · ${when}`;
+  if (t.error) return `Not joined: ${t.error}`;
+  if (t.left) return `Left · ${when}`;
+  return when[0].toUpperCase() + when.slice(1);
+}
+
+function renderBotTournaments(s) {
+  const list = s.tournaments ?? [];
+  const joined = list.filter((t) => t.joined).length;
+  $('#lx-tourneys-auto').checked = Boolean(s.joinTournaments);
+  $('#lx-tourneys-count').textContent = list.length ? (joined ? `${joined} joined · ${list.length}` : String(list.length)) : '';
+  $('#lx-tourneys-empty').hidden = list.length > 0;
+  $('#lx-tourneys').replaceChildren(...list.map((t) => {
+    const actions = [t.joined
+      ? lxButton('Leave', () => lichessCommand('lichessTournamentLeave', { id: t.id }))
+      : lxButton('Join', () => lichessCommand('lichessTournamentJoin', { id: t.id }), 'small primary')];
+    actions.push(lxLink(t.url, 'Lichess ↗', 'Open the tournament on Lichess'));
+    const variant = t.variant && t.variant !== 'standard' ? (t.variant === 'chess960' ? 'Chess960' : t.variant) : '';
+    const meta = [t.kind === 'swiss' ? 'Swiss' : 'Arena', `${t.tc} ${t.speed}`, variant, t.rated ? 'rated' : 'casual',
+      `${t.players} player${t.players === 1 ? '' : 's'}`, t.team ? `team ${t.team}` : ''].filter(Boolean).join(' · ');
+    return el('div', { className: 'lx-row tourney' + (t.joined ? ' live' : ' idle') }, [
+      el('span', { className: 'lx-who', textContent: t.name || t.id, title: t.name || t.id }),
+      el('span', { className: 'lx-meta', textContent: meta }),
+      el('span', { className: 'lx-status', textContent: tourneyStatus(t) }),
+      el('span', { className: 'lx-actions' }, actions),
+    ]);
+  }));
+}
+
+$('#lx-tourneys-refresh').onclick = () => lichessCommand('lichessTournamentsRefresh', {});
+$('#lx-tourneys-team').onclick = (e) => { e.preventDefault(); api.openExternal(e.currentTarget.href).catch((err) => lxSetNote(errorText(err))); };
+$('#lx-tourneys-auto').onchange = async (e) => {
+  const on = e.target.checked;
+  try {
+    lx.settings = await api.lichess.save({ tournaments: on });
+    $('#ls-tournaments').checked = on;
+    if (lxOnline()) await api.lichess.configure();
+  } catch (err) {
+    e.target.checked = !on;
+    lxSetNote(errorText(err));
+  }
 };
 
 async function lxWatch(id) {

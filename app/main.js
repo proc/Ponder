@@ -99,7 +99,12 @@ const backend = {
       return;
     }
     // The computer analysis keeps the positions it has analysed here.
-    const env = { ...process.env, PONDER_REVIEW_CACHE: path.join(app.getPath('userData'), 'review-cache.json') };
+    // The Lichess bot writes where each move's time goes here.
+    const env = {
+      ...process.env,
+      PONDER_REVIEW_CACHE: path.join(app.getPath('userData'), 'review-cache.json'),
+      PONDER_LATENCY_LOG: path.join(app.getPath('userData'), 'lichess-latency.log'),
+    };
     this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, env });
     readline.createInterface({ input: this.proc.stdout }).on('line', (line) => {
       let msg;
