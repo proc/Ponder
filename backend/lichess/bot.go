@@ -95,6 +95,8 @@ type Config struct {
 	// A challenge sent to a player is withdrawn when it has had no answer
 	// for this many seconds (0: it waits until answered or cancelled).
 	ChallengeTimeout int `json:"challengeTimeout"`
+	// Join the tournaments the bot may play in (see tournaments.go).
+	Tournaments bool `json:"tournaments"`
 }
 
 // ChallengeView and GameView describe challenges and games to the UI.
@@ -162,6 +164,9 @@ type Status struct {
 	Games    []GameView      `json:"games"`
 	Watching string          `json:"watching"`
 	Seek     *SeekStatus     `json:"seek"`
+	// Joining tournaments, and the tournaments found.
+	JoinTournaments bool             `json:"joinTournaments"`
+	Tournaments     []TournamentView `json:"tournaments"`
 }
 
 // Hooks connect the bot to the rest of the app.
@@ -231,6 +236,10 @@ type Bot struct {
 	// Challenges accepted whose games have not started yet, and when: they
 	// already take a place under the limit of games at once.
 	accepted map[string]time.Time
+	// Tournaments found to join (tournaments.go), and a nudge for the
+	// tournament loop to look again at once.
+	tourneys    map[string]*tourney
+	tourneyWake chan struct{}
 }
 
 func NewBot(h Hooks) *Bot {
@@ -281,6 +290,7 @@ func (b *Bot) Connect(cfg Config) (Status, error) {
 	b.state, b.message = "connected", ""
 	b.mu.Unlock()
 	go b.follow(runCtx, gen)
+	go b.followTournaments(runCtx, gen)
 	b.emit()
 	return b.Status(), nil
 }
@@ -323,6 +333,7 @@ func (b *Bot) Configure(engine EngineConfig, policy Policy, greeting Greeting, p
 // resigned first; otherwise their engines simply stop (and the games will be
 // lost on time).
 func (b *Bot) Disconnect(resign bool) {
+	b.leaveTournaments()
 	b.mu.Lock()
 	cancel, client := b.cancel, b.client
 	var running []*runner
@@ -571,7 +582,11 @@ func (b *Bot) onEvent(ctx context.Context, gen int, e Event) {
 			// games started elsewhere meanwhile are listed but not played
 			// until Play is pressed.
 			adopted := !b.expect[id] && (b.adopt[id] || (time.Now().Before(b.adoptUntil) && engineCanPlay(g)))
-			r.play = b.expect[id] || adopted
+			// Games of a tournament the bot is in are played too: Lichess
+			// pairs the bot there by itself.
+			tourney := (g.Source == "arena" || g.Source == "swiss") && engineCanPlay(g) &&
+				(b.cfg.Tournaments || b.tourneys[g.TournamentID] != nil)
+			r.play = b.expect[id] || adopted || tourney
 			delete(b.expect, id)
 			delete(b.adopt, id)
 			if adopted {
@@ -1099,7 +1114,7 @@ func (b *Bot) Status() Status {
 func (b *Bot) statusLocked() Status {
 	s := Status{State: b.state, AutoAccept: b.autoAccept, Message: b.message, Seek: b.seekStatusLocked(), Account: b.account, BaseURL: b.cfg.BaseURL,
 		Incoming: []ChallengeView{}, Outgoing: []ChallengeView{}, Games: []GameView{}, Watching: b.watching,
-		MaxGames: max(1, b.cfg.Policy.MaxGames)}
+		MaxGames: max(1, b.cfg.Policy.MaxGames), JoinTournaments: b.cfg.Tournaments, Tournaments: b.tournamentViewsLocked()}
 	if s.BaseURL == "" {
 		s.BaseURL = DefaultBaseURL
 	}

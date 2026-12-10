@@ -4,7 +4,7 @@ Your engine can play on [Lichess](https://lichess.org) through the [Bot API](htt
 
 ## Connecting
 
-1. Create a new Lichess account that has never played a game. Signed in to it, create a token with `bot:play`, `challenge:read` and `challenge:write` (**Settings → Lichess → Create a token on Lichess** ticks these).
+1. Create a new Lichess account that has never played a game. Signed in to it, create a token with `bot:play`, `challenge:read`, `challenge:write` and `tournament:write` (**Settings → Lichess → Create a token on Lichess** ticks these). Without `tournament:write` everything works except joining tournaments.
 2. Paste it in **Settings → Lichess**, choose the engine and press **Connect**. The token is encrypted with the system keychain when available and never shown again.
 3. If needed, press **Upgrade to Bot account** and confirm. This cannot be undone.
 
@@ -66,6 +66,20 @@ The **Auto challenge** switch runs the random-bot challenger without end. It sta
 ### Rate limits
 
 When Lichess refuses a challenge for too many requests (including the daily bot-games limit, which can last hours), nothing goes out until the wait ends: Lichess's time, or 1, 2, 4, 8, up to 10 minutes, reset on success. Restarting does not shorten it. Bots that have used up their daily bot games are skipped.
+
+## Tournaments
+
+While connected, your bot joins every tournament it may play in, and your engine plays the games Lichess pairs it in there (they count toward **Games at once**). It looks every two minutes at:
+
+- Lichess's own Arena tournaments that allow bots;
+- the Arena tournaments of the bot's teams that allow bots (a team battle is played for that team);
+- the Swiss tournaments of the bot's teams.
+
+Tournaments your engine cannot play are skipped: UltraBullet (Lichess does not let bots play it), variants other than Chess960, Chess960 when the engine has no `UCI_Chess960` option or the auto-accept rules turn Chess960 off, and thematic Arenas when they turn set-up positions off. In a started Arena, the bot asks to be paired about every 45 seconds while it has room for a game. When Lichess will not take the bot (too few rated games, a password, …), it asks again after half an hour.
+
+The tournaments show under **Tournaments** in the **Bot** part: joined (starting when, or under way) or not joined, with Lichess's reason. A tournament game started elsewhere (you joined on the website, say) is played by your engine too.
+
+**Settings → Lichess → Join tournaments automatically** (on by default) turns this off. Turning it off, or disconnecting, withdraws the bot from the tournaments it joined (a started Arena is paused).
 
 ## The challenge window
 

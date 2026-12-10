@@ -773,6 +773,9 @@ const LICHESS_DEFAULTS = {
   // Seconds a challenge you (or your engine) sent waits for an answer
   // before it is withdrawn; 0: it waits until answered or cancelled.
   challengeTimeout: 30,
+  // Join the Lichess tournaments the bot may play in (Arenas that allow
+  // bots, and the Arenas and Swiss tournaments of its teams).
+  tournaments: true,
   policy: {
     rated: true, casual: true, humans: true, bots: true,
     minMinutes: 0, maxMinutes: 0, maxGames: 1,
@@ -1302,6 +1305,7 @@ ipcMain.handle('lichess:save', async (_e, patch) => {
   if (typeof patch.engineId === 'string') settings.engineId = patch.engineId;
   if (typeof patch.autoConnect === 'boolean') settings.autoConnect = patch.autoConnect;
   if (typeof patch.ponder === 'boolean') settings.ponder = patch.ponder;
+  if (typeof patch.tournaments === 'boolean') settings.tournaments = patch.tournaments;
   if ('challengeTimeout' in patch) settings.challengeTimeout = Math.max(0, Math.min(3600, Math.round(Number(patch.challengeTimeout) || 0)));
   if (patch.policy && typeof patch.policy === 'object') {
     const p = { ...settings.policy };
@@ -1445,6 +1449,7 @@ ipcMain.handle('lichess:connect', async () => {
   return backend.request('lichessConnect', {
     baseUrl: settings.baseUrl, token: await lichessToken(settings),
     engine: lichessEngine(settings), policy: settings.policy, greeting: lichessGreeting(settings), ponder: settings.ponder !== false, draw: settings.draw, challengeTimeout: challengeTimeout(settings),
+    tournaments: settings.tournaments !== false,
   });
 });
 
@@ -1534,7 +1539,7 @@ ipcMain.handle('puzzles:chooseFile', async () => {
 
 ipcMain.handle('lichess:configure', () => {
   const settings = loadLichess();
-  return backend.request('lichessConfigure', { engine: lichessEngine(settings), policy: settings.policy, greeting: lichessGreeting(settings), ponder: settings.ponder !== false, draw: settings.draw, challengeTimeout: challengeTimeout(settings) });
+  return backend.request('lichessConfigure', { engine: lichessEngine(settings), policy: settings.policy, greeting: lichessGreeting(settings), ponder: settings.ponder !== false, draw: settings.draw, challengeTimeout: challengeTimeout(settings), tournaments: settings.tournaments !== false });
 });
 
 // What the page keeps (settings, layout, match history) is in the window's

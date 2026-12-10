@@ -303,6 +303,24 @@ function renderLichess() {
     el('span', { className: 'lx-actions' }, [lxButton('Cancel', () => lichessCommand('lichessCancel', { id: c.id })), ...chDismissButton(c.id, 'engine')]),
   ])));
 
+  // Tournaments the bot joined, or that would not take it.
+  const tourneys = s.joinTournaments ? (s.tournaments ?? []) : [];
+  $('#lx-tourneys-sec').hidden = tourneys.length === 0;
+  $('#lx-tourneys-count').textContent = String(tourneys.filter((t) => t.joined).length);
+  $('#lx-tourneys').replaceChildren(...tourneys.map((t) => {
+    let status;
+    if (!t.joined) status = `Not joined: ${t.error || 'waiting to ask'}`;
+    else if (t.started) status = 'Joined · under way';
+    else if (t.startsAt) status = `Joined · starts ${new Date(t.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    else status = 'Joined';
+    return el('div', { className: 'lx-row tourney' + (t.joined ? '' : ' idle') }, [
+      el('span', { className: 'lx-who', textContent: t.name || t.id }),
+      el('span', { className: 'lx-meta', textContent: [t.kind === 'swiss' ? 'Swiss' : 'Arena', t.tc].join(' · ') }),
+      el('span', { className: 'lx-status', textContent: status }),
+      el('span', { className: 'lx-actions' }, [lxLink(t.url, 'Lichess ↗', 'Open the tournament on Lichess')]),
+    ]);
+  }));
+
   // Games, newest first.
   $('#lx-games-empty').hidden = s.games.length > 0;
   $('#lx-games').replaceChildren(...s.games.map((g) => {
@@ -403,7 +421,7 @@ function renderLichessRules(error) {
     num('#lr-inc-min', p.minIncrement); num('#lr-inc-max', p.maxIncrement);
     num('#lr-rating-min', p.minRating); num('#lr-rating-max', p.maxRating);
   }
-  if (document.activeElement !== $('#lx-games')) $('#lx-games').value = p.maxGames || 1;
+  if (document.activeElement !== $('#lx-max-games')) $('#lx-max-games').value = p.maxGames || 1;
   $('#lx-rules-summary').textContent = rulesSummary(p);
   const problem = error || rulesProblem(p);
   $('#lx-rules-error').textContent = problem;
@@ -439,7 +457,7 @@ $('#lx-rules-form').onsubmit = (e) => e.preventDefault();
 // Accept automatically and by the random-bot challenger (a challenge
 // accepted or sent by hand is not held back). Kept with the rules; applies
 // at once.
-$('#lx-games').onchange = async (e) => {
+$('#lx-max-games').onchange = async (e) => {
   const n = Math.min(8, Math.max(1, Math.round(+e.target.value || 1)));
   e.target.value = n;
   try {
@@ -1144,6 +1162,7 @@ async function fillLichessSettings() {
   $('#ls-engine').value = engines.some((e) => e.id === st.engineId) ? st.engineId : engines[0]?.id ?? '';
   $('#ls-autoconnect').checked = st.autoConnect;
   $('#ls-ponder').checked = st.ponder !== false;
+  $('#ls-tournaments').checked = st.tournaments !== false;
   $('#ls-challenge-timeout').value = st.challengeTimeout ?? 30;
   loadGreetings(st, $('#ls-engine').value);
   fillDraw(st.draw);
@@ -1282,6 +1301,7 @@ function lichessPatch() {
     engineId: $('#ls-engine').value,
     autoConnect: $('#ls-autoconnect').checked,
     ponder: $('#ls-ponder').checked,
+    tournaments: $('#ls-tournaments').checked,
     challengeTimeout: +$('#ls-challenge-timeout').value || 0,
     baseUrl: $('#ls-server').value,
     ...greetingPatch(),
@@ -1387,7 +1407,7 @@ $('#ls-token').addEventListener('keydown', (e) => {
 $('#ls-token-link').onclick = (e) => {
   e.preventDefault();
   const base = ($('#ls-server').value.trim() || 'https://lichess.org').replace(/\/+$/, '');
-  const scopes = ['bot:play', 'challenge:read', 'challenge:write'].map((s) => `scopes[]=${encodeURIComponent(s)}`).join('&');
+  const scopes = ['bot:play', 'challenge:read', 'challenge:write', 'tournament:write'].map((s) => `scopes[]=${encodeURIComponent(s)}`).join('&');
   api.openExternal(`${base}/account/oauth/token/create?${scopes}&description=Ponder`).catch(lsError);
 };
 

@@ -212,6 +212,10 @@ type GameInfo struct {
 	} `json:"opponent"`
 	Winner string     `json:"winner"`
 	Status GameStatus `json:"status"` // in gameFinish: how it ended
+	// Where the game comes from (lobby, friend, arena, swiss, …) and, for a
+	// tournament game, the tournament.
+	Source       string `json:"source"`
+	TournamentID string `json:"tournamentId"`
 }
 
 // GameStatus is a game's status name ("aborted", "mate", …): Lichess sends

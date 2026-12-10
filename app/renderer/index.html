@@ -595,8 +595,8 @@
                   <button type="button" class="small" id="lx-engine-options" title="This engine's UCI options: threads, hash size and more">Options…</button>
                 </div>
                 <div class="lx-card-row lx-engine-row" title="How many games your engine plays at the same time. Accept automatically and the random-bot challenger both keep within it; a challenge you accept or send by hand is not held back.">
-                  <label for="lx-games">Games at once</label>
-                  <input type="number" id="lx-games" min="1" max="8" step="1">
+                  <label for="lx-max-games">Games at once</label>
+                  <input type="number" id="lx-max-games" min="1" max="8" step="1">
                   <span class="lx-meta">for auto-accept and the random-bot challenger</span>
                 </div>
               </div>
@@ -792,6 +792,10 @@
                   </div>
                   <p class="lx-foot lx-seek-state" id="lx-seek-state" hidden></p>
                   <div id="lx-outgoing" class="lx-list"></div>
+                </section>
+                <section class="lx-section" id="lx-tourneys-sec" hidden>
+                  <h4 class="lx-group" title="Tournaments your bot joined by itself (Settings → Lichess → Join tournaments automatically). Lichess pairs it there; your engine plays those games.">Tournaments <span class="count" id="lx-tourneys-count"></span></h4>
+                  <div id="lx-tourneys" class="lx-list"></div>
                 </section>
                 <section class="lx-section">
                   <h4 class="lx-group">Games</h4>
@@ -1458,7 +1462,7 @@
       </div>
 
       <div class="settings-pane" data-pane="lichess" hidden>
-        <p class="hint">Your engine plays on Lichess through a <b>Bot account</b>. Create an API token with the <i>bot:play</i>, <i>challenge:read</i> and <i>challenge:write</i> permissions while signed in to that account. <a href="#" id="ls-token-link">Create a token on Lichess</a></p>
+        <p class="hint">Your engine plays on Lichess through a <b>Bot account</b>. Create an API token with the <i>bot:play</i>, <i>challenge:read</i>, <i>challenge:write</i> and <i>tournament:write</i> permissions while signed in to that account. <a href="#" id="ls-token-link">Create a token on Lichess</a></p>
         <h3 class="set-group">Bot account</h3>
         <div class="set-card">
         <label class="row" id="ls-account-row" hidden title="The Lichess account your engine plays as. Each saved token is one account; switching while connected connects again as the other.">Account
@@ -1470,6 +1474,7 @@
         <p class="hint" id="ls-token-note"></p>
         <label class="row">Engine <select id="ls-engine"></select></label>
         <label class="check" title="After its move the engine keeps thinking, about the reply it expects (UCI pondering). Engines that cannot ponder are left idle."><input type="checkbox" id="ls-ponder"> Think on the opponent's time (ponder)</label>
+        <label class="check" title="Join every tournament your bot may play in: Arenas that allow bots, and the Arenas and Swiss tournaments of the bot's teams. Your engine plays the games Lichess pairs it in. Needs a token with the tournament:write permission. Turned off, the bot leaves the tournaments it joined."><input type="checkbox" id="ls-tournaments"> Join tournaments automatically</label>
         <label class="row" title="A challenge you or your engine sent is withdrawn when it has had no answer for this long. 0: it waits until it is answered or you cancel it.">Withdraw a sent challenge after <input type="number" id="ls-challenge-timeout" min="0" max="3600" step="5" class="narrow"> seconds without an answer</label>
         <label class="check"><input type="checkbox" id="ls-autoconnect"> Connect when Ponder starts</label>
         <div class="ls-status">

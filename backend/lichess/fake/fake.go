@@ -74,6 +74,8 @@ type Game struct {
 	Winner    string
 	subs      []chan string
 	limit     int
+	// For a tournament game: "arena" or "swiss", and the tournament.
+	source, tournament string
 	// A game between two other players, both moved by the server.
 	auto         bool
 	white, black user
@@ -148,6 +150,17 @@ type Server struct {
 	// the account made (POST /api/board/seek with days).
 	Lobby     []map[string]any
 	CorrSeeks []string
+	// Tournaments: Lichess's own Arenas (/api/tournament), the account's
+	// teams with their Arenas and Swiss tournaments ("system": "arena" or
+	// "swiss"), the tournaments that refuse the account (id → error), the
+	// joins asked (id → how many) and the withdrawals. PairOnJoin starts a
+	// tournament game at the first join of a started tournament.
+	Arenas     []map[string]any
+	Teams      map[string][]map[string]any
+	RefuseJoin map[string]string
+	Joins      map[string]int
+	Withdrawn  map[string]bool
+	PairOnJoin bool
 
 	mu        sync.Mutex
 	firstName string // the account's name for Token, when Others are set
@@ -242,6 +255,68 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, line(map[string]string{"error": msg}))
 	}
 	switch {
+	case path == "/api/tournament" && r.Method == "GET":
+		s.mu.Lock()
+		cur := map[string][]map[string]any{"created": {}, "started": {}, "finished": {}}
+		for _, a := range s.Arenas {
+			switch a["status"] {
+			case 10:
+				cur["created"] = append(cur["created"], a)
+			case 20:
+				cur["started"] = append(cur["started"], a)
+			default:
+				cur["finished"] = append(cur["finished"], a)
+			}
+		}
+		s.mu.Unlock()
+		ok(cur)
+	case len(parts) == 4 && parts[1] == "team" && parts[2] == "of":
+		s.mu.Lock()
+		teams := []map[string]string{}
+		for id := range s.Teams {
+			teams = append(teams, map[string]string{"id": id, "name": id})
+		}
+		s.mu.Unlock()
+		ok(teams)
+	case len(parts) == 4 && parts[1] == "team" && (parts[3] == "arena" || parts[3] == "swiss"):
+		s.mu.Lock()
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for _, t := range s.Teams[parts[2]] {
+			if t["system"] == parts[3] {
+				fmt.Fprintln(w, line(t))
+			}
+		}
+		s.mu.Unlock()
+	case len(parts) == 4 && (parts[1] == "tournament" || parts[1] == "swiss") && parts[3] == "join" && r.Method == "POST":
+		r.ParseForm()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if msg, no := s.RefuseJoin[parts[2]]; no {
+			bad(msg)
+			return
+		}
+		if s.Joins == nil {
+			s.Joins = map[string]int{}
+		}
+		s.Joins[parts[2]]++
+		if s.PairOnJoin && s.Joins[parts[2]] == 1 {
+			opp := user{ID: "rival", Name: "Rival", Rating: 1520}
+			c := newChallenge(s.id(), opp, s.me(), true, 180, 2, "random", "standard")
+			source := "arena"
+			if parts[1] == "swiss" {
+				source = "swiss"
+			}
+			s.startTourneyGameLocked(c, opp, source, parts[2])
+		}
+		ok(nil)
+	case len(parts) == 4 && (parts[1] == "tournament" || parts[1] == "swiss") && parts[3] == "withdraw" && r.Method == "POST":
+		s.mu.Lock()
+		if s.Withdrawn == nil {
+			s.Withdrawn = map[string]bool{}
+		}
+		s.Withdrawn[parts[2]] = true
+		s.mu.Unlock()
+		ok(nil)
 	case path == "/api/challenge" && r.Method == "GET":
 		// The challenges waiting: those to the bot and those it sent.
 		s.mu.Lock()
@@ -573,6 +648,7 @@ func (s *Server) gameInfoLocked(g *Game) map[string]any {
 		"isMyTurn": (g.pos.Turn == chess.White) == g.BotWhite,
 		"status":   map[string]any{"name": g.Status},
 		"opponent": map[string]any{"id": g.Opponent.ID, "username": g.Opponent.Name, "rating": g.Opponent.Rating},
+		"source":   g.source, "tournamentId": g.tournament,
 	}
 }
 
@@ -724,6 +800,19 @@ func (s *Server) startGameLocked(c *challenge, botWhite bool, opp user) *Game {
 	s.broadcastLocked(map[string]any{"type": "gameStart", "game": s.gameInfoLocked(g)})
 	s.opponentTurnLocked(g)
 	return g
+}
+
+// startTourneyGameLocked starts a tournament game, as Lichess pairing the
+// account in one.
+func (s *Server) startTourneyGameLocked(c *challenge, opp user, source, tournament string) {
+	g := &Game{ID: c.ID, BotWhite: s.rng.Intn(2) == 0, Opponent: opp, Rated: c.Rated, Status: "started",
+		wtime: int64(c.limit) * 1000, btime: int64(c.limit) * 1000, inc: int64(c.inc) * 1000, limit: c.limit,
+		source: source, tournament: tournament}
+	g.start, _ = chess.ParseFEN(chess.StartFEN)
+	g.pos = g.start
+	s.games[g.ID] = g
+	s.broadcastLocked(map[string]any{"type": "gameStart", "game": s.gameInfoLocked(g)})
+	s.opponentTurnLocked(g)
 }
 
 // public serves the endpoints that need no token. It reports whether it
@@ -1927,4 +2016,18 @@ func (s *Server) CorrSeeksSent() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string{}, s.CorrSeeks...)
+}
+
+// JoinCount says how many times the account asked to join a tournament.
+func (s *Server) JoinCount(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Joins[id]
+}
+
+// WasWithdrawn says whether the account withdrew from a tournament.
+func (s *Server) WasWithdrawn(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Withdrawn[id]
 }

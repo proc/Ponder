@@ -1086,12 +1086,15 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			// Seconds a challenge sent waits for an answer (0: for ever),
 			// for the engine's account and the person's own.
 			ChallengeTimeout int
+			// Join the tournaments the bot may play in.
+			Tournaments bool
 		}
 		if err := decode(&a); err != nil {
 			return nil, err
 		}
 		bot.Configure(a.Engine, a.Policy, a.Greeting, a.Ponder, a.Draw)
 		bot.SetChallengeTimeout(a.ChallengeTimeout)
+		bot.SetTournaments(a.Tournaments)
 		player.SetChallengeTimeout(a.ChallengeTimeout)
 		return nil, nil
 	case "engineOptions":
