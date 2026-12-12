@@ -1200,6 +1200,7 @@ type runner struct {
 	// The clock, in seconds, for the PGN.
 	initial, increment int64
 	eng                *uci.Engine
+	toldOpponent       bool     // the engine was told who it is playing (tellOpponent)
 	engPath            string   // what the engine was started from,
 	engArgs            []string // to find it when its options change
 	greeting           Greeting // what this game's engine says in the chat
@@ -1414,18 +1415,61 @@ func (r *runner) startEngine(cfg EngineConfig) error {
 			}
 		}
 	}
+	// Who the engine is playing, when the game has already said (Play pressed
+	// during a game); otherwise the game's first event tells it.
+	r.b.mu.Lock()
+	told := r.started
+	me, opp := r.white, r.black
+	if r.color == chess.Black {
+		me, opp = r.black, r.white
+	}
+	r.b.mu.Unlock()
+	if told {
+		tellOpponent(eng, me, opp)
+	}
 	if err := eng.NewGame(); err != nil {
 		eng.Quit()
 		return err
 	}
 	r.b.mu.Lock()
 	r.eng = eng
+	r.toldOpponent = told
 	r.engPath, r.engArgs, r.pendingOpts = cfg.Path, cfg.Args, nil
 	r.greeting = r.b.cfg.Greeting
 	r.canPonder = canPonder
 	r.pondering, r.nextPonder, r.discard = "", "", 0
 	r.b.mu.Unlock()
 	return nil
+}
+
+// tellOpponent tells an engine that has the options who it is playing
+// (UCI_Opponent: "title rating computer|human name", each "none" when
+// unknown) and the rating gap (UCI_RatingAdv: ours less theirs), so that it
+// can judge how welcome a draw is. The engine must not be searching.
+func tellOpponent(eng *uci.Engine, me, opp GamePlayer) {
+	if eng == nil {
+		return
+	}
+	for _, o := range eng.Options {
+		switch {
+		case strings.EqualFold(o.Name, "UCI_Opponent"):
+			title, rating, kind := "none", "none", "human"
+			if opp.Title != "" {
+				title = opp.Title
+			}
+			if opp.Rating > 0 {
+				rating = fmt.Sprint(opp.Rating)
+			}
+			if opp.Title == "BOT" || opp.AILevel > 0 {
+				kind = "computer"
+			}
+			eng.SetOption(o.Name, title+" "+rating+" "+kind+" "+opp.DisplayName())
+		case strings.EqualFold(o.Name, "UCI_RatingAdv"):
+			if me.Rating > 0 && opp.Rating > 0 {
+				eng.SetOption(o.Name, fmt.Sprint(me.Rating-opp.Rating))
+			}
+		}
+	}
 }
 
 // UpdateEngineOptions gives the engine of every game in progress that was
@@ -1502,6 +1546,17 @@ func (r *runner) onGameEvent(e GameEvent) {
 			r.color = chess.Black
 		} else if strings.EqualFold(e.White.ID, me) {
 			r.color = chess.White
+		}
+		// The engine, started before the players were known, has not searched
+		// yet: tell it who it is playing. A later gameFull (the stream
+		// reconnecting) may find it thinking, so only once per engine.
+		if r.eng != nil && !r.toldOpponent {
+			r.toldOpponent = true
+			if r.color == chess.Black {
+				tellOpponent(r.eng, r.black, r.white)
+			} else {
+				tellOpponent(r.eng, r.white, r.black)
+			}
 		}
 		if e.Clock != nil {
 			r.initial, r.increment = e.Clock.Initial/1000, e.Clock.Increment/1000
