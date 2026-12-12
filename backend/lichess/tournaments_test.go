@@ -178,3 +178,55 @@ func TestTournamentsOff(t *testing.T) {
 	h.bot.SetTournaments(true)
 	h.waitFor("the arena to be joined", func(s Status) bool { return joined(s, "botarena") })
 }
+
+// Lichess's lists of Arenas leave botsAllowed out, so each Arena is read
+// once to learn it. One the bot joined on the website is listed as joined
+// and asked to pair the bot, without joining it again by hand.
+func TestTeamArenaJoinedElsewhere(t *testing.T) {
+	h := newHarness(t, Policy{MaxGames: 1})
+	h.fake.Arenas = []map[string]any{arena("official", 20, false, 180)}
+	h.fake.Teams = map[string][]map[string]any{"daily-bots": {arena("daily", 20, true, 240)}}
+	h.fake.JoinedElsewhere = map[string]bool{"daily": true}
+	h.connect()
+	s := h.waitFor("the team arena to be listed as joined", func(s Status) bool { return joined(s, "daily") })
+	if len(s.Tournaments) != 1 || s.Tournaments[0].Team != "daily-bots" {
+		t.Fatalf("listed %+v", s.Tournaments)
+	}
+	// Started and joined: the bot asks to be paired.
+	deadline := time.Now().Add(5 * time.Second)
+	for h.fake.JoinCount("daily") == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the bot did not ask to be paired in the arena it is in")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := h.fake.JoinCount("official"); n != 0 {
+		t.Errorf("joined an arena closed to bots %d times", n)
+	}
+	// Read once each, not at every scan.
+	h.bot.RefreshTournaments()
+	time.Sleep(500 * time.Millisecond)
+	for _, id := range []string{"daily", "official"} {
+		if n := h.fake.ArenaReadCount(id); n != 1 {
+			t.Errorf("%s read %d times", id, n)
+		}
+	}
+}
+
+// A game of a tournament the bot is in but that is not listed (joined on
+// the website, before a scan finds it) is played, with joining by itself
+// off.
+func TestUnlistedTournamentGamePlayed(t *testing.T) {
+	h := newHarness(t, Policy{MaxGames: 1})
+	h.connect()
+	time.Sleep(200 * time.Millisecond) // past taking over the games already going
+	h.fake.StartTourneyGame("arena", "unlisted")
+	h.waitFor("the tournament game to be played", func(s Status) bool {
+		for _, g := range s.Games {
+			if g.Playing && g.Moves > 1 {
+				return true
+			}
+		}
+		return false
+	})
+}

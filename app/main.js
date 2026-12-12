@@ -1712,6 +1712,15 @@ function buildMenu() {
       ],
     },
     {
+      label: 'Sound',
+      submenu: [
+        item('Sounds On or Off', 'sounds', { key: 'M' }),
+        item('Classical Music On or Off', 'music', { key: 'U' }),
+        sep,
+        item('Sound Settings…', 'settings', { arg: 'general' }),
+      ],
+    },
+    {
       label: 'View',
       submenu: [
         item('Moves', 'tab', { arg: 'moves', accel: 'CmdOrCtrl+1' }),
@@ -1723,9 +1732,6 @@ function buildMenu() {
         sep,
         item('Zen Mode', 'zen', { key: 'Z' }),
         item('Appearance…', 'settings', { arg: 'appearance' }),
-        sep,
-        item('Sounds On or Off', 'sounds', { key: 'M' }),
-        item('Classical Music On or Off', 'music', { key: 'U' }),
         sep,
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         sep,

@@ -76,6 +76,9 @@ type TimeManagement struct {
 	Instability float64  `json:"instability"`
 	Effort      float64  `json:"effort"`
 	BMC         float64  `json:"bmc"`
+	// Fixed: a fixed time a move ("go movetime"): soft, hard and target are
+	// all that time, and the factors mean nothing.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 // ParseScore reads a UCI score ("cp 23", "mate -3"), from the side to move.
@@ -150,12 +153,17 @@ func (e *Engine) HasTelemetry() bool {
 
 // TelemetrySync is what to send so that the engine's Telemetry option is
 // on (or off): nothing when the engine does not list it or it is already
-// so. It records the setting as sent; the caller sends it before the next
-// "go", while the engine is not searching.
-func (e *Engine) TelemetrySync(on bool) []string {
+// so. shown: the engine's window is on screen (its game is the one shown);
+// viz: its visualizer is. The engine window draws the telemetry too (the
+// time budget, live speed and hash), so while it is shown the telemetry is
+// on, unless the engine's options turn it off, which only the visualizer
+// overrides. It records the setting as sent; the caller sends it before the
+// next "go", while the engine is not searching.
+func (e *Engine) TelemetrySync(viz, shown bool) []string {
 	if !e.HasTelemetry() {
 		return nil
 	}
+	on := shown && (viz || !e.telemetryRefused.Load())
 	want := int32(1)
 	if on {
 		want = 2
@@ -179,6 +187,13 @@ func (e *Engine) noteTelemetry(applied []OptionSetting) {
 				v = s.Value
 			}
 		}
+		refused := false
+		for _, s := range applied {
+			if strings.EqualFold(s.Name, o.Name) && !strings.EqualFold(strings.TrimSpace(s.Value), "true") {
+				refused = true
+			}
+		}
+		e.telemetryRefused.Store(refused)
 		if strings.EqualFold(strings.TrimSpace(v), "true") {
 			e.telemetry.Store(2)
 		} else {

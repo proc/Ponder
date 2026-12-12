@@ -111,36 +111,51 @@ func TestTelemetrySync(t *testing.T) {
 	// Without the option: never sent.
 	plain := &Engine{Options: []Option{{Name: "Hash", Type: "spin", Default: "16"}}}
 	plain.noteTelemetry(nil)
-	if cmds := plain.TelemetrySync(true); cmds != nil {
+	if cmds := plain.TelemetrySync(true, true); cmds != nil {
 		t.Fatalf("no option: %v", cmds)
 	}
 	// Another type of option by that name is not it.
 	other := &Engine{Options: []Option{{Name: "Telemetry", Type: "string", Default: ""}}}
-	if cmds := other.TelemetrySync(true); cmds != nil {
+	if cmds := other.TelemetrySync(true, true); cmds != nil {
 		t.Fatalf("string option: %v", cmds)
 	}
 	e := &Engine{Options: []Option{{Name: "Telemetry", Type: "check", Default: "false"}}}
 	e.noteTelemetry(nil)
-	if cmds := e.TelemetrySync(false); cmds != nil {
-		t.Fatalf("off by default: %v", cmds)
+	// Not shown: off, as by default.
+	if cmds := e.TelemetrySync(false, false); cmds != nil {
+		t.Fatalf("not shown: %v", cmds)
 	}
-	if cmds := e.TelemetrySync(true); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value true" {
-		t.Fatalf("on: %v", cmds)
+	// Its window shown: on, for the time budget, visualizer or not.
+	if cmds := e.TelemetrySync(false, true); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value true" {
+		t.Fatalf("shown: %v", cmds)
 	}
-	if cmds := e.TelemetrySync(true); cmds != nil {
+	if cmds := e.TelemetrySync(true, true); cmds != nil {
 		t.Fatalf("on again: %v", cmds)
 	}
-	if cmds := e.TelemetrySync(false); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value false" {
-		t.Fatalf("off: %v", cmds)
+	if cmds := e.TelemetrySync(true, false); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value false" {
+		t.Fatalf("hidden: %v", cmds)
 	}
 	// Saved options that turn it on are what the engine has.
 	e.OptionChanges(map[string]string{"telemetry": "true"})
-	if cmds := e.TelemetrySync(true); cmds != nil {
+	if cmds := e.TelemetrySync(false, true); cmds != nil {
 		t.Fatalf("on by the options: %v", cmds)
+	}
+	// Turned off in the options: off with the visualizer hidden, on with it shown.
+	e.OptionChanges(map[string]string{"telemetry": "false"})
+	if cmds := e.TelemetrySync(false, true); cmds != nil {
+		t.Fatalf("chosen off: %v", cmds)
+	}
+	if cmds := e.TelemetrySync(true, true); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value true" {
+		t.Fatalf("chosen off, visualizer shown: %v", cmds)
+	}
+	// No longer set in the options: on again while shown.
+	e.OptionChanges(map[string]string{})
+	if cmds := e.TelemetrySync(false, true); len(cmds) != 1 || cmds[0] != "setoption name Telemetry value true" {
+		t.Fatalf("option cleared: %v", cmds)
 	}
 	// Unknown (never noted): sent.
 	fresh := &Engine{Options: []Option{{Name: "Telemetry", Type: "check", Default: "false"}}}
-	if cmds := fresh.TelemetrySync(false); len(cmds) != 1 {
+	if cmds := fresh.TelemetrySync(false, false); len(cmds) != 1 {
 		t.Fatalf("unknown: %v", cmds)
 	}
 }
@@ -186,7 +201,7 @@ func TestTelemetryFromEngine(t *testing.T) {
 		t.Fatalf("telemetry while off: %d", len(got))
 	}
 	mu.Unlock()
-	for _, c := range e.TelemetrySync(true) {
+	for _, c := range e.TelemetrySync(true, true) {
 		e.Send(c)
 	}
 	search()
@@ -243,7 +258,7 @@ func TestTelemetryFromEsper(t *testing.T) {
 	if !e.HasTelemetry() {
 		t.Fatal("no Telemetry option")
 	}
-	for _, c := range e.TelemetrySync(true) {
+	for _, c := range e.TelemetrySync(true, true) {
 		e.Send(c)
 	}
 	e.Go("position startpos moves e2e4", "go wtime 20000 btime 20000")

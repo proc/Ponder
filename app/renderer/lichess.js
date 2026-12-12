@@ -1874,7 +1874,7 @@ async function loadOnlineBots() {
   const baseUrl = lx.settings?.baseUrl ?? 'https://lichess.org';
   let bots = null;
   try {
-    bots = await api.backend('lichessBots', { baseUrl, max: 300 });
+    bots = await api.backend('lichessBots', { baseUrl, max: 512 });
   } catch (err) {
     lxSetNote(errorText(err));
   }

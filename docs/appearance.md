@@ -71,12 +71,33 @@ edge; pieces become clear (White) or smoked (Black) glass. It follows the
 theme and the Transparency setting. On the 3D board, the pieces become
 glass in the theme's colours.
 
+## Network latency
+
+During a game that goes over the network, a small plate in a corner of the
+board shows how far the other end is:
+
+- a live Lichess game (your engine's, your own, or one you watch): **Lichess**,
+  the round trip of a TCP handshake with Lichess's server every few seconds
+  (nothing is asked of Lichess), with how much it varies (±) and the share of
+  pings lost; and **Move**, how long the last move sent to Lichess took to be
+  answered, with the mean over the game;
+- Ponder opened in a browser ([web.md](web.md)): **Ponder**, the round trip
+  between the browser and Ponder on the computer, in any game going on.
+
+The dot is green under 100 ms, amber under 250 ms, red above or when pings
+are lost. The detailed plate also draws the last 30 pings. Clicks go through
+the plate to the board, and it fades while the pointer is over it.
+
+**Settings → Appearance → Board** sets it: **Network latency** (on by
+default; off, nothing is measured), the corner, **Compact** (the ping only)
+or **Detailed**, and how often to ping (2 to 30 seconds).
+
 ## Other settings
 
 **Settings → Appearance** also holds:
 
-- **Board**: piece animation, attack marks, the result card, the versus and
-  result screens.
+- **Board**: piece animation, attack marks, the result card, the network
+  latency plate, the versus and result screens.
 - **Moves list**: piece icons and scores.
 - **AI chat**: font and text size.
 

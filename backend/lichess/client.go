@@ -560,7 +560,12 @@ func (c *Client) Move(ctx context.Context, gameID, uci string, draw bool) error 
 	if draw {
 		path += "?offeringDraw=true"
 	}
-	return c.call(ctx, "POST", path, url.Values{}, nil)
+	start := time.Now()
+	err := c.call(ctx, "POST", path, url.Values{}, nil)
+	if err == nil {
+		Latency.noteMove(gameID, time.Since(start))
+	}
+	return err
 }
 
 func (c *Client) Resign(ctx context.Context, gameID string) error {

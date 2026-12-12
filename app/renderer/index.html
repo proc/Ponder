@@ -55,6 +55,7 @@
           </svg>
           <div id="promotion" hidden></div>
           <div id="board-wdl" class="wdl-bar" role="img" hidden><i class="w"></i><i class="d"></i><i class="l"></i></div>
+          <div id="net-latency" role="status" aria-label="Network latency" hidden></div>
         </div>
       </div>
       <div class="player" id="player-bottom">
@@ -1224,6 +1225,27 @@
           <label class="set-row" for="glass-board" title="The board and the pieces in the same frosted glass as the panels: see-through squares over a wash of colour, and pieces of glass with a bright edge and a sheen"><span class="set-label">Glassify board <span class="set-sub">glass squares and glass pieces</span></span><input type="checkbox" class="lx-switch" id="glass-board" role="switch"></label>
           <label class="set-row" for="attack-marks" title="A red mark on the corner of each piece that more enemy pieces attack than its own side defends, with the difference"><span class="set-label">Mark pieces with more attackers than defenders</span><input type="checkbox" class="lx-switch" id="attack-marks" role="switch"></label>
           <label class="set-row" for="result-card"><span class="set-label">Show the result on the board when a game ends</span><input type="checkbox" class="lx-switch" id="result-card" role="switch"></label>
+          <label class="set-row" for="net-latency-on" title="While a game on the board goes over the network (a live Lichess game: your engine's, your own or one watched; or any game, with Ponder opened in a browser), a plate in a corner of the board shows the round trip: a ping to Lichess's server every few seconds, how much it varies and how many are lost, and how long each move sent to Lichess took"><span class="set-label">Network latency <span class="set-sub">on the board in games over the network</span></span><input type="checkbox" class="lx-switch" id="net-latency-on" role="switch"></label>
+          <div class="set-row">
+            <label class="set-label" for="net-latency-corner">Latency corner</label>
+            <select id="net-latency-corner">
+              <option value="top-left">Top left</option><option value="top-right">Top right</option>
+              <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="net-latency-detail">Latency detail <span class="set-sub">compact: the ping only</span></label>
+            <select id="net-latency-detail">
+              <option value="compact">Compact</option><option value="full">Detailed</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="net-latency-interval">Ping every</label>
+            <select id="net-latency-interval">
+              <option value="2">2 seconds</option><option value="5">5 seconds</option>
+              <option value="10">10 seconds</option><option value="30">30 seconds</option>
+            </select>
+          </div>
           <label class="set-row" for="versus-on" title="When a game you are watching starts, the two players' cards come in to face each other for a moment before the game"><span class="set-label">Versus screen <span class="set-sub">when a watched game starts</span></span><input type="checkbox" class="lx-switch" id="versus-on" role="switch"></label>
           <label class="set-row" for="ko-on" title="When a game ends, its result fills the window for a moment in the manner of a 1990s fighting game: K.O., the winner and the score"><span class="set-label">Result screen <span class="set-sub">K.O., the winner and the score, when a game ends</span></span><input type="checkbox" class="lx-switch" id="ko-on" role="switch"></label>
         </div>
@@ -1775,6 +1797,7 @@
   <script src="puzzles.js"></script>
   <script src="flags.js"></script>
   <script src="lichess.js"></script>
+  <script src="net-latency.js"></script>
   <script src="lichess-home-data.js"></script>
   <script src="lichess-home.js"></script>
   <script src="watch-tiles.js"></script>

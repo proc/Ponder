@@ -155,12 +155,16 @@ type Server struct {
 	// "swiss"), the tournaments that refuse the account (id → error), the
 	// joins asked (id → how many) and the withdrawals. PairOnJoin starts a
 	// tournament game at the first join of a started tournament.
-	Arenas     []map[string]any
-	Teams      map[string][]map[string]any
-	RefuseJoin map[string]string
-	Joins      map[string]int
-	Withdrawn  map[string]bool
-	PairOnJoin bool
+	Arenas []map[string]any
+	Teams  map[string][]map[string]any
+	// Tournaments the account joined outside the app (on the website), and
+	// how many times each Arena was read in full (/api/tournament/{id}).
+	JoinedElsewhere map[string]bool
+	ArenaReads      map[string]int
+	RefuseJoin      map[string]string
+	Joins           map[string]int
+	Withdrawn       map[string]bool
+	PairOnJoin      bool
 
 	mu        sync.Mutex
 	firstName string // the account's name for Token, when Others are set
@@ -259,6 +263,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		cur := map[string][]map[string]any{"created": {}, "started": {}, "finished": {}}
 		for _, a := range s.Arenas {
+			a = listedArena(a)
 			switch a["status"] {
 			case 10:
 				cur["created"] = append(cur["created"], a)
@@ -283,10 +288,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		for _, t := range s.Teams[parts[2]] {
 			if t["system"] == parts[3] {
-				fmt.Fprintln(w, line(t))
+				fmt.Fprintln(w, line(listedArena(t)))
 			}
 		}
 		s.mu.Unlock()
+	case len(parts) == 3 && parts[1] == "tournament" && r.Method == "GET":
+		// One Arena in full: botsAllowed, and "me" while the account is in it.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.ArenaReads == nil {
+			s.ArenaReads = map[string]int{}
+		}
+		s.ArenaReads[parts[2]]++
+		a := s.arenaLocked(parts[2])
+		if a == nil {
+			w.WriteHeader(404)
+			fmt.Fprint(w, line(map[string]string{"error": "Not found"}))
+			return
+		}
+		full := map[string]any{}
+		for k, v := range a {
+			full[k] = v
+		}
+		if s.JoinedElsewhere[parts[2]] || (s.Joins[parts[2]] > 0 && !s.Withdrawn[parts[2]]) {
+			full["me"] = map[string]any{"rank": 1}
+		}
+		ok(full)
 	case len(parts) == 4 && (parts[1] == "tournament" || parts[1] == "swiss") && parts[3] == "join" && r.Method == "POST":
 		r.ParseForm()
 		s.mu.Lock()
@@ -2030,4 +2057,53 @@ func (s *Server) WasWithdrawn(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Withdrawn[id]
+}
+
+// listedArena is an Arena as Lichess lists it: lists leave botsAllowed out;
+// only the Arena itself (/api/tournament/{id}) says it.
+func listedArena(a map[string]any) map[string]any {
+	if a["system"] == "swiss" {
+		return a
+	}
+	out := map[string]any{}
+	for k, v := range a {
+		if k != "botsAllowed" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// arenaLocked finds an Arena, Lichess's own or a team's.
+func (s *Server) arenaLocked(id string) map[string]any {
+	for _, a := range s.Arenas {
+		if a["id"] == id {
+			return a
+		}
+	}
+	for _, ts := range s.Teams {
+		for _, a := range ts {
+			if a["id"] == id && a["system"] != "swiss" {
+				return a
+			}
+		}
+	}
+	return nil
+}
+
+// ArenaReadCount says how many times an Arena was read in full.
+func (s *Server) ArenaReadCount(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ArenaReads[id]
+}
+
+// StartTourneyGame starts a tournament game ("arena" or "swiss") for the
+// account, as Lichess pairing it in a tournament it joined elsewhere.
+func (s *Server) StartTourneyGame(source, tournament string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	opp := user{ID: "rival", Name: "Rival", Rating: 1520}
+	c := newChallenge(s.id(), opp, s.me(), true, 180, 2, "random", "standard")
+	s.startTourneyGameLocked(c, opp, source, tournament)
 }

@@ -240,6 +240,9 @@ type Bot struct {
 	// tournament loop to look again at once.
 	tourneys    map[string]*tourney
 	tourneyWake chan struct{}
+	// Whether each Arena seen allows bots, read from the Arena itself
+	// (Lichess's lists leave it out): it does not change.
+	arenaBots map[string]bool
 }
 
 func NewBot(h Hooks) *Bot {
@@ -583,9 +586,9 @@ func (b *Bot) onEvent(ctx context.Context, gen int, e Event) {
 			// until Play is pressed.
 			adopted := !b.expect[id] && (b.adopt[id] || (time.Now().Before(b.adoptUntil) && engineCanPlay(g)))
 			// Games of a tournament the bot is in are played too: Lichess
-			// pairs the bot there by itself.
-			tourney := (g.Source == "arena" || g.Source == "swiss") && engineCanPlay(g) &&
-				(b.cfg.Tournaments || b.tourneys[g.TournamentID] != nil)
+			// pairs the bot there by itself, and only where it joined, so
+			// also in one joined on the website and not listed (yet).
+			tourney := (g.Source == "arena" || g.Source == "swiss") && engineCanPlay(g)
 			r.play = b.expect[id] || adopted || tourney
 			delete(b.expect, id)
 			delete(b.adopt, id)
@@ -1760,9 +1763,10 @@ func (r *runner) engineCommandsLocked(st GameState) []string {
 	flush := func() {
 		cmds = append(cmds, r.pendingOpts...)
 		r.pendingOpts = nil
-		// The search in detail, for the visualizer, while this game is shown.
+		// The search in detail, for the engine window and its visualizer,
+		// while this game is shown.
 		if r.eng != nil {
-			cmds = append(cmds, r.eng.TelemetrySync(uci.TelemetryWanted() && r.b.watching == r.id)...)
+			cmds = append(cmds, r.eng.TelemetrySync(uci.TelemetryWanted(), r.b.watching == r.id)...)
 		}
 	}
 	switch {
@@ -1970,7 +1974,7 @@ func (r *runner) onInfo(in uci.Info) {
 		}
 	default:
 		// No moves: the depth it has reached, and how fast it goes.
-		if now.Sub(r.lastStats) < infoEvery || (in.Depth == 0 && in.Nodes == 0) {
+		if now.Sub(r.lastStats) < infoEvery || (in.Depth == 0 && in.Nodes == 0 && in.CurrMove == "" && !in.HasHashfull) {
 			b.mu.Unlock()
 			return
 		}

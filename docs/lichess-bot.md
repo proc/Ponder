@@ -119,7 +119,9 @@ A floating **Match history** window lists finished games, newest first, with a w
 While your engine's game is on the board, its window floats: drag, resize, fold or hide it (a button with the engine's name and depth brings it back). Its place and size are remembered, and each new game shows it again. It shows:
 
 - **Depth** – a large badge beside the engine's name.
-- **Statistics** – average depth, nodes a move, speed, **Ponder hits**, moves searched, and **Hash**: the hash table's size and how full it is, when the engine says.
+- **Budget** – for engines that send telemetry (Esper: Ponder turns its Telemetry option on while the game is shown, unless you set it off in the engine's options), the time it gives itself for its move, beside the depth; hover for the planned time, stop target and hard limit. Each row shows its move's budget too.
+- **Thinking** – while it is the engine's move, how long it has been thinking, with a pulsing dot. If the engine has said nothing for 5 seconds (normal deep in a long iteration or with the hash table nearly full), it adds **quiet** and how long; the search is still running.
+- **Statistics** – average depth, nodes a move, speed, **Ponder hits**, moves searched, and **Hash**: the hash table's size and how full it is, with a small bar that changes colour at 70% and turns red at 90%, when the engine says.
 - **Win/draw/loss chances** – for engines with `UCI_ShowWDL`, a bar for the best line and one beside each line.
 - **Live search** – up to 25 updates a second; a **ponder** row while pondering, and a **hit** mark on moves that began as ponder hits.
 - **Scores** – on the evaluation bar, in the moves list and on each row, kept for the whole game.

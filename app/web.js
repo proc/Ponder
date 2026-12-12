@@ -436,6 +436,9 @@ function create({ handlers, userData, storage }) {
   async function handle(req, res) {
     if (!self || !knownHost(req)) return send(res, 421, 'text/plain', 'Open Ponder by its Tailscale name or address.');
     const url = new URL(req.url, 'http://ponder');
+    // The latency overlay's ping: answered at once, before any sign-in work
+    // (it tells nothing).
+    if (url.pathname === '/api/ping' && req.method === 'GET') return send(res, 200, 'text/plain', '');
     const address = String(req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
     const who = await whois(address);
     const ok = Boolean(who && allowed(who.login));

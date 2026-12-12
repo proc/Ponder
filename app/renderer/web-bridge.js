@@ -168,6 +168,7 @@
   }
 
   window.board = {
+    inBrowser: true, // opened in a browser: the network latency overlay times the way here
     backend: (cmd, args) => invoke('backend', cmd, args),
     onEvent: (handler) => { on('backend-event', handler); },
     onMenu: () => {}, // the application menu is the window's

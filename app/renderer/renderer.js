@@ -1692,6 +1692,14 @@ let engineLog = {}; // side -> [{ ply, depth, score, nodes, line }]
 // What each engine's searches came to over the game, for its window's
 // statistics: side -> { moves: ply -> { depth, nodes, nps, hit }, pondered }.
 let engineSearch = {};
+// The time each engine gave itself for each of its moves, from its
+// telemetry (sent only by engines that have it, while it is on):
+// side -> Map(ply -> { soft, hard, target }) in ms.
+let engineBudget = {};
+// When each engine last said anything (ms), and when its search for the
+// move on the board began: side -> { key, at }.
+let engineHeard = {};
+let engineSearchStart = {};
 
 // A ponder hit: the opponent played the reply the engine was thinking
 // about. It is called out over the piece that just moved, once, the
@@ -1775,14 +1783,33 @@ function engineSummary(side) {
 function hashStat(info) {
   const value = hashText(info).replace(/^Hash /, '');
   if (!value) return null;
-  return el('span', { className: 'engine-stat engine-hash', title: hashTitle(info) }, [el('span', { textContent: 'Hash' }), el('b', { textContent: value })]);
+  const bar = el('span', { className: 'hash-bar' }, [el('i')]);
+  setHashBar(bar, info);
+  return el('span', { className: 'engine-stat engine-hash', title: hashTitle(info) }, [el('span', { textContent: 'Hash' }), el('b', { textContent: value }), bar]);
+}
+// The bar beside the hash figures: how full the table is; hidden when the
+// engine does not say. Fuller is warmer.
+function setHashBar(bar, info) {
+  const full = info?.hashfull;
+  bar.hidden = full == null;
+  if (full == null) return;
+  const pct = Math.min(100, Math.max(0, full / 10));
+  const fill = $('i', bar);
+  fill.style.width = `${pct}%`;
+  bar.classList.toggle('warm', pct >= 70 && pct < 90);
+  bar.classList.toggle('hot', pct >= 90);
 }
 function renderHashStat(side) {
   const sum = $(`#engine-${side} .engine-sum`);
   if (!sum || sum.hidden) return;
   const fresh = hashStat(engineInfo[side]);
   const old = $('.engine-hash', sum);
-  if (fresh && old) { $('b', old).textContent = $('b', fresh).textContent; old.title = fresh.title; }
+  if (fresh && old) {
+    $('b', old).textContent = $('b', fresh).textContent;
+    old.title = fresh.title;
+    const bar = $('.hash-bar', old);
+    if (bar) setHashBar(bar, engineInfo[side]);
+  }
   else if (fresh) sum.append(fresh);
   else old?.remove();
 }
@@ -1856,6 +1883,8 @@ function renderEngineHead(side) {
     if (info?.depth) $('b', badge).textContent = info.depth;
     badge.title = info?.depth ? `The search has reached depth ${info.depth}${info.pondering ? ", on its opponent's time" : ''}` : '';
   }
+  renderBudgetBadge(side, info);
+  renderEngineLive(side);
   stats.hidden = stopped;
   stats.textContent = info
     ? [info.pondering ? 'pondering' : '', info.nodes ? `${formatCount(info.nodes)} nodes` : '',
@@ -1865,6 +1894,69 @@ function renderEngineHead(side) {
   renderHashStat(side);
   if (badge && stopped && info?.depth) badge.title = `Its last search reached depth ${info.depth}`;
 }
+
+// The time budget of an engine's latest move, when its telemetry says: the
+// stop target as it stands (the time planned until its first iteration
+// completes), with the plan and the hard limit on hover.
+function budgetSeconds(ms) {
+  const s = ms / 1000;
+  if (s < 10) return s.toFixed(2) + 's';
+  if (s < 60) return s.toFixed(1) + 's';
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+}
+function budgetTitle(tm) {
+  if (tm.fixed) return `A fixed time a move: ${budgetSeconds(tm.soft)}`;
+  return `Planned ${budgetSeconds(tm.soft)} · stop target ${tm.target != null ? budgetSeconds(tm.target) : 'set when the first iteration completes'} · hard limit ${budgetSeconds(tm.hard)}`;
+}
+function renderBudgetBadge(side, info) {
+  const badge = $(`#engine-${side} .time-badge`);
+  if (!badge) return;
+  const budgets = engineBudget[side];
+  const ply = budgets?.size ? Math.max(...budgets.keys()) : null;
+  const tm = ply != null ? budgets.get(ply) : null;
+  badge.hidden = !tm;
+  if (!tm) return;
+  $('b', badge).textContent = budgetSeconds(tm.target ?? tm.soft);
+  const current = info && !info.pondering && info.ply === ply && !engineStopped();
+  badge.title = `${current ? 'The time it gives itself for this move' : 'The time it gave itself for its last move'}\n${budgetTitle(tm)}`;
+}
+
+// Whether the engine is alive while its search goes quiet: deep in a long
+// iteration, or with its hash table nearly full, an engine may say nothing
+// for many seconds. While it is the engine's move, the header counts the
+// time it has been thinking, and says how long since it last spoke.
+function mmss(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+const ENGINE_QUIET_MS = 5000;
+function renderEngineLive(side) {
+  const live = $(`#engine-${side} .engine-live`);
+  if (!live) return;
+  const thinking = state && !engineStopped() && state.turn === side && state.players?.[side]?.type === 'engine';
+  live.hidden = !thinking;
+  if (!thinking) { delete engineSearchStart[side]; return; }
+  const now = Date.now();
+  const key = `${state.game}:${state.moves.length}`;
+  if (engineSearchStart[side]?.key !== key) engineSearchStart[side] = { key, at: now };
+  const elapsed = now - engineSearchStart[side].at;
+  const heard = engineHeard[side];
+  // Quiet: nothing from the engine for a while in this search.
+  const since = heard != null && heard >= engineSearchStart[side].at ? now - heard : elapsed;
+  const quiet = since >= ENGINE_QUIET_MS;
+  live.classList.toggle('quiet', quiet);
+  $('span', live).textContent = quiet ? `Thinking ${mmss(elapsed)} · quiet ${mmss(since)}` : `Thinking ${mmss(elapsed)}`;
+  live.title = `Searching for its move for ${mmss(elapsed)}`
+    + (quiet ? `\nThe engine has not reported for ${mmss(since)}. Deep in a long iteration, or with its hash table nearly full, engines often say nothing until the iteration ends; it is still running.`
+      : '\nThe engine is reporting its search');
+}
+setInterval(() => {
+  if (!state) return;
+  for (const side of ['white', 'black']) {
+    const panel = $(`#engine-${side}`);
+    if (panel && !panel.hidden && panel.firstChild) renderEngineLive(side);
+  }
+}, 500);
 
 // The engines are stopped: the game they played is over (on this board, or
 // your engine's Lichess game shown here).
@@ -1888,6 +1980,8 @@ function renderEngineInfo() {
           el('span', { className: 'engine-name' }),
           el('span', { className: 'engine-stopped', hidden: true, textContent: 'Stopped', title: 'The game is over: the engine is not searching' }),
           el('span', { className: 'depth-badge', hidden: true }, [el('small', { textContent: 'Depth' }), el('b')]),
+          el('span', { className: 'time-badge', hidden: true }, [el('small', { textContent: 'Budget' }), el('b')]),
+          el('span', { className: 'engine-live', hidden: true }, [el('i', { className: 'pulse' }), el('span')]),
           el('span', { className: 'stats' }),
         ]),
         el('div', { className: 'engine-sum', hidden: true }),
@@ -1930,6 +2024,10 @@ function renderEngineInfo() {
           className: 'depth', textContent: `d${r.depth}`,
           title: `${r.pondering ? 'Pondering has reached' : 'The search for this move reached'} depth ${r.depth}${r.nodes ? `, ${r.nodes} nodes` : ''}`,
         })] : []),
+        ...(!r.pondering && engineBudget[side]?.has(r.ply) ? (() => {
+          const tm = engineBudget[side].get(r.ply);
+          return [el('span', { className: 'budget', textContent: budgetSeconds(tm.target ?? tm.soft), title: `The time it gave itself for this move\n${budgetTitle(tm)}` })];
+        })() : []),
         ...(r.hit ? [el('span', {
           className: 'ponder-hit', textContent: 'hit',
           title: 'Ponder hit: the opponent played the reply it expected, so it had been thinking about this move on their time',
@@ -2655,7 +2753,7 @@ function applyState(next) {
   // A game opened from a file starts at its first move, to be stepped
   // through, rather than at its last.
   if (newGame && next.loaded && next.moves.length > 1) viewPly = 1;
-  if (newGame) { engineInfo = {}; engineStrings = {}; engineLog = {}; engineSearch = {}; engineScores = []; engineLineOpen = {}; ponderHitsShown.clear(); }
+  if (newGame) { engineInfo = {}; engineStrings = {}; engineLog = {}; engineSearch = {}; engineBudget = {}; engineHeard = {}; engineSearchStart = {}; engineScores = []; engineLineOpen = {}; ponderHitsShown.clear(); }
   else if (next.moves.length < (prev?.moves.length ?? 0)) engineScores.length = next.moves.length + 1; // takeback
   // A Lichess game is shown from your engine's side.
   if (newGame && next.external) flipped = next.external.side === 'black';
@@ -2674,6 +2772,7 @@ function applyState(next) {
   window.syncChat?.();
   window.syncMatchHistory?.();
   window.syncCommentary?.();
+  window.syncNetLatency?.();
   if (prev && !newGame && next.external?.ratingDiff && JSON.stringify(next.external.ratingDiff) !== JSON.stringify(prev.external?.ratingDiff)) {
     setTimeout(() => ratingDiffArrived(state), 0);
   }
@@ -2712,6 +2811,7 @@ api.onEvent((event, data) => {
     // The move an engine chose comes with its last line when there was one;
     // otherwise only the moves (for the arrows) are new.
     const prev = engineInfo[data.side];
+    if (data.side) engineHeard[data.side] = Date.now();
     window.engineViz?.feed(data);
     // An engine can be searching before the app has its game (your engine's
     // Lichess game, as you sign in): its window waits for the game.
@@ -2764,8 +2864,35 @@ api.onEvent((event, data) => {
       scheduleMoveScores();
     }
   } else if (event === 'engineTelemetry') {
-    // An engine's search in detail (Esper's telemetry): for the visualizer only.
+    // An engine's search in detail (Esper's telemetry): for the visualizer,
+    // and the time it gives itself for its move, for its window.
     window.engineViz?.telemetry(data);
+    if (data?.side) engineHeard[data.side] = Date.now();
+    // Its nodes, speed and hash for the header too: between iterations an
+    // engine's own info lines may say none of them for a long while (Esper
+    // sends only the root move it is on), while its telemetry comes ten
+    // times a second.
+    const prevInfo = data?.side && engineInfo[data.side];
+    if (state && prevInfo && prevInfo.ply === data.ply && Boolean(prevInfo.pondering) === Boolean(data.pondering) && !prevInfo.played) {
+      engineInfo[data.side] = {
+        ...prevInfo,
+        nodes: Math.max(data.nodes || 0, prevInfo.nodes || 0) || prevInfo.nodes,
+        nps: data.nps || prevInfo.nps,
+        hashfull: data.hashfull ?? prevInfo.hashfull,
+      };
+      renderEngineHead(data.side);
+    }
+    if (data?.side && data.tm && !data.pondering && data.ply != null) {
+      const budgets = engineBudget[data.side] ??= new Map();
+      const old = budgets.get(data.ply);
+      const tm = { soft: data.tm.soft, hard: data.tm.hard, target: data.tm.target ?? null, fixed: Boolean(data.tm.fixed) };
+      if (!old || old.soft !== tm.soft || old.hard !== tm.hard || old.target !== tm.target) {
+        budgets.set(data.ply, tm);
+        // A new move's budget, or its target moved: the rows show it too.
+        if (state && (!old || data.kind === 'iter')) renderEngineInfo();
+        else renderEngineHead(data.side);
+      }
+    }
   } else if (event === 'analysis') {
     // Only results for the position we asked about count.
     if (analysis.on && !analysis.held && data.fen === analysis.sentFen) {
@@ -4340,6 +4467,7 @@ async function openSettings(pane) {
   $('#anim-speed').value = animSpeed;
   $('#result-card').checked = resultCard;
   $('#attack-marks').checked = attackMarks;
+  window.fillNetLatencySettings?.();
   $('#glass-board').checked = glassBoard;
   $('#board-3d').checked = board3dOn;
   $('#board-3d-auto').checked = Boolean(window.board3d?.autoCamera);

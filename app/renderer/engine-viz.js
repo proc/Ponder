@@ -1230,7 +1230,8 @@
       // The marks: planned, the target (flaring as an iteration completes)
       // and the hard limit; named under the bar where there is room.
       const flare = Math.max(0, 1 - (now - (T.iterAt || 0)) / 600);
-      const marks = [
+      // A fixed time a move: one mark, the time itself.
+      const marks = tm.fixed ? [{ ms: tm.hard, c: PAL.red, a: 0.9, name: 'fixed' }] : [
         { ms: tm.soft, c: [220, 226, 245], a: 0.6, name: 'plan', dash: true },
         target != null && { ms: target, c: PAL.gold, a: 0.95, name: 'stop', wide: 1 + flare * 2 },
         { ms: tm.hard, c: PAL.red, a: 0.9, name: 'hard' },
@@ -1255,7 +1256,7 @@
       }
       const f = (v) => (v == null ? '–' : `×${v.toFixed(2)}`);
       this.hits.push({ x, y, w, h,
-        tip: `Time used ${seconds(t)} of ${seconds(tm.soft)} planned\n`
+        tip: tm.fixed ? `Time used ${seconds(t)} of a fixed ${seconds(tm.soft)} a move` : `Time used ${seconds(t)} of ${seconds(tm.soft)} planned\n`
           + `stop target ${target != null ? seconds(target) : 'set when the first iteration completes'} · hard limit ${seconds(tm.hard)}\n`
           + `falling eval ${f(tm.falling)} · best-move stability ${f(tm.reduction)}\n`
           + `instability ${f(tm.instability)} · node effort ${f(tm.effort)}\n`

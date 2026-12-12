@@ -516,8 +516,9 @@ func (m *Manager) startTurnLocked() {
 			engine.Send(c)
 		}
 		g.pendingOpts[side] = nil
-		// The search in detail, for the visualizer, from engines that can.
-		for _, c := range engine.TelemetrySync(uci.TelemetryWanted()) {
+		// The search in detail, for the engine window and its visualizer,
+		// from engines that can.
+		for _, c := range engine.TelemetrySync(uci.TelemetryWanted(), true) {
 			engine.Send(c)
 		}
 		engine.Go(g.positionCmd(), g.goCmd(side))
@@ -794,7 +795,7 @@ func (m *Manager) onInfo(gen int, side chess.Color, seat int, in uci.Info) {
 	if len(in.PV) == 0 {
 		// No moves: how deep and how fast it goes, and the root move it is
 		// on, for the window's header and its visualizer.
-		if now.Sub(g.lastStats[side]) < 80*time.Millisecond || (in.Depth == 0 && in.Nodes == 0) {
+		if now.Sub(g.lastStats[side]) < 80*time.Millisecond || (in.Depth == 0 && in.Nodes == 0 && in.CurrMove == "" && !in.HasHashfull) {
 			return
 		}
 		g.lastStats[side] = now

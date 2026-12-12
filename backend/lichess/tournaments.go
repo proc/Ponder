@@ -32,6 +32,9 @@ const (
 	// Teams and tournaments looked at in one scan, at most.
 	tourneyMaxTeams = 20
 	tourneyPerTeam  = 30
+	// Arenas read in full in one scan, at most (to learn whether they allow
+	// bots); the rest are read in the next scans.
+	tourneyReadsPerScan = 30
 )
 
 // TournamentView describes a tournament open to the bot to the UI.
@@ -95,17 +98,23 @@ type arenaInfo struct {
 		Limit     int `json:"limit"`
 		Increment int `json:"increment"`
 	} `json:"clock"`
-	Variant     Variant         `json:"variant"`
-	Rated       bool            `json:"rated"`
-	NbPlayers   int             `json:"nbPlayers"`
-	Status      int             `json:"status"` // 10 created, 20 started, 30 finished
-	StartsAt    int64           `json:"startsAt"`
-	FinishesAt  int64           `json:"finishesAt"`
-	BotsAllowed bool            `json:"botsAllowed"`
+	Variant    Variant `json:"variant"`
+	Rated      bool    `json:"rated"`
+	NbPlayers  int     `json:"nbPlayers"`
+	Status     int     `json:"status"` // 10 created, 20 started, 30 finished
+	StartsAt   int64   `json:"startsAt"`
+	FinishesAt int64   `json:"finishesAt"`
+	// Lichess's lists of Arenas leave botsAllowed out: only the Arena
+	// itself (/api/tournament/{id}) has it, with "me" while the account is
+	// in it (withdraw: paused).
+	BotsAllowed *bool           `json:"botsAllowed"`
 	Position    json.RawMessage `json:"position"`
 	TeamBattle  *struct {
 		Teams []string `json:"teams"`
 	} `json:"teamBattle"`
+	Me *struct {
+		Withdraw bool `json:"withdraw"`
+	} `json:"me"`
 }
 
 // swissInfo is a Swiss tournament as Lichess lists it.
@@ -240,6 +249,7 @@ func (b *Bot) leaveTournaments() {
 		}
 	}
 	b.tourneys = map[string]*tourney{}
+	b.arenaBots = nil // read again on connecting, to see what the bot is in
 	b.mu.Unlock()
 	if client == nil {
 		return
@@ -292,25 +302,20 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		return
 	}
 	found := map[string]*tourney{}
-	// Lichess's own tournaments.
-	var cur struct {
-		Created []arenaInfo `json:"created"`
-		Started []arenaInfo `json:"started"`
+	// Arenas listed, with the team each was found through: those of the
+	// bot's teams first, as they are the likeliest to allow bots.
+	type listed struct {
+		a    arenaInfo
+		team string
 	}
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	if err := client.call(cctx, "GET", "/api/tournament", nil, &cur); err == nil {
-		for _, a := range append(cur.Created, cur.Started...) {
-			b.addArena(found, a, "")
-		}
-	}
-	cancel()
-	// Those of the bot's teams.
+	var arenas []listed
+	// The bot's teams.
 	for _, team := range b.botTeams(ctx, client, acct.ID) {
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		client.stream(cctx, client.HTTP, fmt.Sprintf("/api/team/%s/arena?max=%d", url.PathEscape(team), tourneyPerTeam), func(line []byte) error {
 			var a arenaInfo
 			if json.Unmarshal(line, &a) == nil {
-				b.addArena(found, a, team)
+				arenas = append(arenas, listed{a, team})
 			}
 			return nil
 		})
@@ -325,6 +330,64 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		if ctx.Err() != nil {
 			return
 		}
+	}
+	// Lichess's own tournaments.
+	var cur struct {
+		Created []arenaInfo `json:"created"`
+		Started []arenaInfo `json:"started"`
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	if err := client.call(cctx, "GET", "/api/tournament", nil, &cur); err == nil {
+		for _, a := range append(cur.Created, cur.Started...) {
+			arenas = append(arenas, listed{a, ""})
+		}
+	}
+	cancel()
+	// Whether each allows bots, read from the Arena itself the first time
+	// it is seen; reading it also says whether the bot is in it already
+	// (joined on the website, say).
+	b.mu.Lock()
+	if b.arenaBots == nil {
+		b.arenaBots = map[string]bool{}
+	}
+	b.mu.Unlock()
+	inAlready := map[string]bool{}
+	reads := 0
+	for _, l := range arenas {
+		a := l.a
+		if !b.arenaCandidate(a) || found[a.ID] != nil {
+			continue
+		}
+		if a.BotsAllowed == nil {
+			b.mu.Lock()
+			bots, known := b.arenaBots[a.ID]
+			b.mu.Unlock()
+			if !known {
+				if reads >= tourneyReadsPerScan {
+					continue
+				}
+				reads++
+				var full arenaInfo
+				cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				err := client.call(cctx, "GET", "/api/tournament/"+url.PathEscape(a.ID), nil, &full)
+				cancel()
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					continue
+				}
+				bots = full.BotsAllowed != nil && *full.BotsAllowed
+				b.mu.Lock()
+				b.arenaBots[a.ID] = bots
+				b.mu.Unlock()
+				if full.Me != nil && !full.Me.Withdraw {
+					inAlready[a.ID] = true
+				}
+			}
+			a.BotsAllowed = &bots
+		}
+		b.addArena(found, a, l.team)
 	}
 
 	b.mu.Lock()
@@ -344,6 +407,9 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		if t == nil {
 			t = f
 			b.tourneys[id] = t
+			if inAlready[id] {
+				t.joined = true
+			}
 		} else {
 			t.name, t.started, t.players, t.round = f.name, f.started, f.players, f.round
 			t.startsAt, t.finishesAt = f.startsAt, f.finishesAt
@@ -357,6 +423,15 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 	for id, t := range b.tourneys {
 		if !t.seen {
 			delete(b.tourneys, id)
+		}
+	}
+	listedIDs := map[string]bool{}
+	for _, l := range arenas {
+		listedIDs[l.a.ID] = true
+	}
+	for id := range b.arenaBots {
+		if !listedIDs[id] {
+			delete(b.arenaBots, id)
 		}
 	}
 	b.mu.Unlock()
@@ -404,12 +479,15 @@ func (b *Bot) tourneyPlayable(variant string, limit, increment int, fromPosition
 	return true
 }
 
-func (b *Bot) addArena(found map[string]*tourney, a arenaInfo, team string) {
-	if a.ID == "" || !a.BotsAllowed || a.Status >= 30 || found[a.ID] != nil {
-		return
-	}
+// arenaCandidate says whether an Arena listed is one the bot might play
+// in, apart from whether it allows bots.
+func (b *Bot) arenaCandidate(a arenaInfo) bool {
 	pos := len(a.Position) > 0 && string(a.Position) != "null"
-	if !b.tourneyPlayable(a.Variant.Key, a.Clock.Limit, a.Clock.Increment, pos) {
+	return a.ID != "" && a.Status < 30 && b.tourneyPlayable(a.Variant.Key, a.Clock.Limit, a.Clock.Increment, pos)
+}
+
+func (b *Bot) addArena(found map[string]*tourney, a arenaInfo, team string) {
+	if a.BotsAllowed == nil || !*a.BotsAllowed || found[a.ID] != nil || !b.arenaCandidate(a) {
 		return
 	}
 	t := &tourney{id: a.ID, kind: "arena", name: a.FullName, team: team, variant: a.Variant.Key,

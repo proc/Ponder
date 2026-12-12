@@ -537,6 +537,42 @@ html.wdl-room .board-row { margin-bottom: var(--wdl-room); }
 #board-wdl .l { border-radius: 0 0.3rem 0.3rem 0; color: var(--wdl-on-black, #fff); }
 [data-theme="cyberpunk"], [data-theme="dusk"] { --wdl-on-black: #1d1d1f; }
 @media (prefers-reduced-motion: reduce) { #board-wdl i { transition: none; } }
+/* Network latency: a plate in a corner of the board during a game over the
+   network (net-latency.js). Clicks go through it to the board, and it fades
+   while the pointer is over it, so the square under it stays in reach. */
+#net-latency {
+  position: absolute; z-index: 4; pointer-events: none;
+  display: flex; flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.45rem;
+  border-radius: 0.45rem; background: color-mix(in srgb, var(--panel) 86%, transparent); color: var(--text);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .3), 0 0 0 1px var(--sep); backdrop-filter: blur(4px);
+  font: 600 0.72rem/1.15 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: opacity .2s var(--ease);
+}
+#net-latency[hidden] { display: none; }
+#net-latency.nl-under { opacity: .12; }
+#net-latency.nl-top-left { top: 0.4rem; left: 0.4rem; }
+#net-latency.nl-top-right { top: 0.4rem; right: 0.4rem; }
+#net-latency.nl-bottom-left { bottom: 0.4rem; left: 0.4rem; }
+#net-latency.nl-bottom-right { bottom: 0.4rem; right: 0.4rem; }
+#net-latency.nl-top-left, #net-latency.nl-bottom-left { align-items: flex-start; }
+#net-latency.nl-top-right, #net-latency.nl-bottom-right { align-items: flex-end; }
+/* The 3D board's camera buttons are in the top right corner. */
+body.board-3d:not(.zen) #net-latency.nl-top-right { top: 3rem; }
+#net-latency .nl-row { display: flex; align-items: center; gap: 0.3rem; }
+#net-latency .nl-label { color: var(--muted); font-weight: 500; }
+#net-latency .nl-extra { color: var(--muted); font-weight: 500; font-size: 0.66rem; }
+#net-latency .nl-wait { color: var(--muted); font-weight: 500; }
+#net-latency .nl-dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; flex: none; background: var(--nl-c); }
+/* Good, fair, poor: green, amber, red. */
+#net-latency { --nl-good: #2f9e55; --nl-fair: #d49a12; --nl-poor: #d64545; }
+#net-latency .good { --nl-c: var(--nl-good); }
+#net-latency .fair { --nl-c: var(--nl-fair); }
+#net-latency .poor { --nl-c: var(--nl-poor); }
+#net-latency .poor b { color: var(--nl-poor); }
+#net-latency .nl-spark { width: 100%; min-width: 6rem; height: 1rem; overflow: visible; }
+#net-latency .nl-spark path { fill: none; stroke: var(--accent, #2a78d6); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#net-latency .nl-spark .nl-lost { stroke: var(--nl-poor); stroke-width: 1; vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: reduce) { #net-latency { transition: none; } }
 @media (prefers-reduced-motion: reduce) { #evalbar .face .mouth, #evalbar .face .brow, #evalbar .face .eye { transition: none; } }
 
 /* Best-move arrow over the board, in square units. */
@@ -2258,6 +2294,22 @@ html.win .cflag, html.win .pflag, html.win .ko-flag, html.win .vs-flag, html.win
 }
 .depth-badge small { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; opacity: .85; }
 .depth-badge b { font-size: 1.3rem; font-weight: 700; line-height: 1.1; min-width: 1.2ch; text-align: right; }
+/* The time the engine gives itself for its move, from its telemetry. */
+.time-badge {
+  flex: none; display: inline-flex; align-items: baseline; gap: 0.3rem; padding: 0.1rem 0.55rem 0.12rem;
+  border-radius: 999px; background: var(--group); color: var(--text); font-variant-numeric: tabular-nums;
+}
+.time-badge small { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.time-badge b { font-size: 1rem; font-weight: 700; line-height: 1.1; }
+.engine.stopped .time-badge { opacity: .55; }
+/* The engine is thinking: how long, and a beat that shows the app is live.
+   Quiet: the engine has not reported for a while (still searching). */
+.engine-live { flex: none; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.engine-live .pulse { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent); animation: engine-pulse 1.2s ease-in-out infinite; }
+.engine-live.quiet { color: var(--highlight); }
+.engine-live.quiet .pulse { background: var(--highlight); animation-duration: 2s; }
+@keyframes engine-pulse { 0%, 100% { opacity: .25; transform: scale(.75); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .engine-live .pulse { animation: none; } }
 /* Hidden floating windows: a button each, at the bottom right. */
 #float-tray {
   position: fixed; right: 1rem; bottom: 1rem; z-index: 40; display: flex; flex-direction: row-reverse; align-items: center;
@@ -2379,6 +2431,7 @@ body.zen .float-win { display: none; }
 .engine .analysis-line.pondering .num { min-width: 0; font-size: 0.68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--highlight); }
 .engine .analysis-line.pondering .pv, .engine .analysis-line.pondering:first-child .pv { font-style: italic; font-weight: 500; color: var(--muted); }
 .engine .analysis-line .depth { flex: none; min-width: 2.1rem; text-align: right; font-size: 0.78rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.engine .analysis-line .budget { flex: none; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .engine .analysis-line .num { flex: none; min-width: 1.9rem; text-align: right; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The engine's averages over the game, under its header. */
 .engine .engine-sum {
@@ -2387,6 +2440,16 @@ body.zen .float-win { display: none; }
 }
 .engine .engine-stat { display: inline-flex; align-items: baseline; gap: 0.3rem; white-space: nowrap; }
 .engine .engine-stat b { color: var(--text); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+/* How full the hash table is: a small bar after its figures. */
+.engine .hash-bar {
+  align-self: center; display: inline-block; width: 3rem; height: 0.32rem; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.engine .hash-bar[hidden] { display: none; }
+.engine .hash-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .3s var(--ease); }
+.engine .hash-bar.warm i { background: var(--highlight); }
+.engine .hash-bar.hot i { background: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .engine .hash-bar i { transition: none; } }
 .engine .messages {
   margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px solid var(--sep);
   display: flex; flex-direction: column; gap: 0.1rem; flex: none; max-height: 3.2rem; overflow-y: auto;
@@ -2618,7 +2681,7 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger
 /* The window that comes up when a challenge arrives. */
 #dlg-challenges {
   position: fixed; inset: auto 1rem 1rem auto; margin: 0; z-index: 60;
-  width: min(26rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1rem 1.1rem;
+  width: min(32rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1rem 1.1rem;
   box-shadow: 0 12px 40px rgb(0 0 0 / .28), 0 0 0 1px var(--sep);
 }
 #dlg-challenges[open] { animation: ch-in .22s var(--ease); }
@@ -2647,11 +2710,15 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger
 .ch-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.8rem; align-items: center; padding: 0.65rem 0; border-bottom: 1px solid var(--line); }
 .ch-row:first-child { padding-top: 0; }
 .ch-row:last-child { border-bottom: 0; padding-bottom: 0; }
-.ch-who { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; font-size: 1.05rem; }
-.ch-who .lx-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.5rem; min-width: 0; font-size: 1.05rem; }
+/* The challenger's name has the whole width, above the buttons: never cut
+   short to make room for them. A name too long for even that wraps. */
+.ch-row > .ch-who { grid-column: 1 / -1; }
+.ch-who .lx-who { flex-wrap: wrap; max-width: 100%; }
+.ch-who .lx-name { font-weight: 600; overflow-wrap: anywhere; }
 .ch-to { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .ch-meta { grid-column: 1; font-size: 0.88rem; color: var(--muted); overflow-wrap: anywhere; }
-.ch-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 0.4rem; }
+.ch-actions { grid-column: 2; grid-row: 2; display: flex; gap: 0.4rem; align-self: start; }
 /* Accepting or declining failed: the error, on the challenge's own row. */
 .ch-failed { grid-column: 1 / -1; margin: 0.3rem 0 0; font-size: 0.85rem; }
 

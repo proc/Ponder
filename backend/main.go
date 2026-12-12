@@ -138,6 +138,12 @@ func main() {
 	defer tourney.Stop()
 	mgr.OnFinish(func(text string) { saveToDatabase("local", text) })
 	go watchCollection()
+	// The network latency overlay: measured while a live Lichess game is on
+	// the board.
+	go lichess.Latency.Run(context.Background(), emit, func() (string, bool) {
+		id, kind, live := mgr.ExternalKind()
+		return id, live && (kind == "bot" || kind == "play" || kind == "spectate")
+	})
 	defer bot.Disconnect(false)
 	defer spectator.Stop()
 	defer player.Disconnect()
@@ -1197,6 +1203,17 @@ func handle(mgr *game.Manager, req request) (any, error) {
 			return nil, bot.JoinTournament(a.ID)
 		}
 		return nil, bot.LeaveTournament(a.ID)
+	case "netLatencyConfig":
+		var a struct {
+			On       bool
+			Interval int
+			BaseURL  string
+		}
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		lichess.Latency.Configure(a.On, a.Interval, a.BaseURL)
+		return nil, nil
 	case "lichessTournamentsRefresh":
 		bot.RefreshTournaments()
 		return nil, nil

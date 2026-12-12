@@ -50,3 +50,20 @@ func TestParseCurrMove(t *testing.T) {
 		t.Fatalf("currmove: %+v", in)
 	}
 }
+
+// Progress lines deep in an iteration, with no depth or score, still count:
+// without them a long search looks frozen.
+func TestParseInfoProgressOnly(t *testing.T) {
+	for _, line := range []string{
+		"info nodes 123456789 nps 2000000 hashfull 987 time 61000",
+		"info currmove e2e4 currmovenumber 7",
+		"info hashfull 999",
+	} {
+		if _, ok := parseInfo(strings.Fields(line)); !ok {
+			t.Errorf("%q: not read", line)
+		}
+	}
+	if _, ok := parseInfo(strings.Fields("info nodes 0")); ok {
+		t.Error(`"info nodes 0" read`)
+	}
+}

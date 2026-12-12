@@ -62,7 +62,7 @@ func TestGameTelemetry(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	defer uci.SetTelemetryWanted(false)
-	play := func(wanted bool) *teleRecorder {
+	play := func(wanted bool, opts map[string]string) *teleRecorder {
 		t.Helper()
 		uci.SetTelemetryWanted(wanted)
 		r := &teleRecorder{}
@@ -70,7 +70,7 @@ func TestGameTelemetry(t *testing.T) {
 		defer m.Shutdown()
 		err := m.NewGame(Config{
 			White: human(TimeControl{Kind: "none"}),
-			Black: PlayerConfig{Type: "engine", Name: "Tele", EnginePath: path, TimeControl: clock(Stage{BaseMs: 12000})},
+			Black: PlayerConfig{Type: "engine", Name: "Tele", EnginePath: path, Options: opts, TimeControl: clock(Stage{BaseMs: 12000})},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -88,11 +88,17 @@ func TestGameTelemetry(t *testing.T) {
 		m.Abort()
 		return r
 	}
-	r := play(false)
+	// Turned off in the engine's options: none while the visualizer is hidden.
+	r := play(false, map[string]string{"Telemetry": "false"})
 	if len(r.tele) != 0 {
-		t.Fatalf("telemetry with the visualizer hidden: %d", len(r.tele))
+		t.Fatalf("telemetry turned off, visualizer hidden: %d", len(r.tele))
 	}
-	r = play(true)
+	// Otherwise the engine window draws it (the time budget): on without
+	// the visualizer, and with it.
+	if r := play(false, nil); len(r.tele) < 2 {
+		t.Fatalf("telemetry for the engine window: %d", len(r.tele))
+	}
+	r = play(true, map[string]string{"Telemetry": "false"})
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.tele) < 2 {

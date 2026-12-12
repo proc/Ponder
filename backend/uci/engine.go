@@ -85,6 +85,9 @@ type Engine struct {
 	threads atomic.Int64 // the Threads option's value, likewise
 	// telemetry: the Telemetry option as last sent: 0 unknown, 1 off, 2 on.
 	telemetry atomic.Int32
+	// telemetryRefused: the engine's options set the Telemetry option off,
+	// so only the visualizer turns it on.
+	telemetryRefused atomic.Bool
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	h         Handlers
@@ -629,11 +632,15 @@ func parseInfo(f []string) (Info, bool) {
 			if i+1 < len(f) {
 				i++
 				in.CurrMove = f[i]
+				useful = true
 			}
 		case "currmovenumber":
 			in.CurrMoveNumber = int(next())
 		case "nodes":
 			in.Nodes = next()
+			// A count alone is still news: deep in a long iteration many
+			// engines send only "info nodes … nps … hashfull … time …".
+			useful = useful || in.Nodes > 0
 		case "nps":
 			in.NPS = next()
 		case "time":
@@ -641,6 +648,7 @@ func parseInfo(f []string) (Info, bool) {
 		case "hashfull":
 			if n := next(); n >= 0 && n <= 1000 {
 				in.HasHashfull, in.Hashfull = true, int(n)
+				useful = true
 			}
 		case "score":
 			if i+2 < len(f) {
