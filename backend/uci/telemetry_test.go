@@ -281,3 +281,19 @@ func TestTelemetryFromEsper(t *testing.T) {
 	}
 	t.Logf("%d lines: %v; last %+v", len(got), kinds, got[len(got)-1])
 }
+
+func TestParseTelemetryBook(t *testing.T) {
+	tl, ok := parseTelemetry(TelemetryPrefix + `{"v":3,"kind":"book","move":"e2e4","source":"book","book":"Esper book"}`)
+	if !ok || tl.Kind != "book" || tl.Move != "e2e4" || tl.Source != "book" || tl.Book != "Esper book" {
+		t.Fatalf("book line: %+v %v", tl, ok)
+	}
+	// Without the move or the book's name it says nothing.
+	for _, bad := range []string{
+		`{"v":3,"kind":"book","source":"book","book":"Esper book"}`,
+		`{"v":3,"kind":"book","move":"e2e4","source":"book"}`,
+	} {
+		if _, ok := parseTelemetry(TelemetryPrefix + bad); ok {
+			t.Errorf("parsed %s", bad)
+		}
+	}
+}

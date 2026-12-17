@@ -17,7 +17,8 @@ import (
 // (botsAllowed), listed among Lichess's own tournaments or those of a team
 // the bot belongs to, and into the Swiss tournaments of its teams. They are
 // listed for the UI, where each can be joined or left by hand; while
-// Config.Tournaments is on, the bot also joins every one by itself. Once
+// Config.Tournaments is on, the bot also joins each by itself once it is
+// about to start (tourneyJoinAhead). Once
 // joined, Lichess pairs the bot and sends the games as gameStart events,
 // which the engine plays.
 
@@ -32,6 +33,12 @@ const (
 	// Teams and tournaments looked at in one scan, at most.
 	tourneyMaxTeams = 20
 	tourneyPerTeam  = 30
+	// Tournaments are joined by themselves only once they start within
+	// this: teams list theirs days ahead, and joining them all would run
+	// into Lichess's rate limits. Those further off are still listed (each
+	// Arena read in full once per connection), so the ones the bot is in
+	// already can be seen and left.
+	tourneyJoinAhead = 12 * time.Hour
 	// Arenas read in full in one scan, at most (to learn whether they allow
 	// bots); the rest are read in the next scans.
 	tourneyReadsPerScan = 30
@@ -237,14 +244,19 @@ func (b *Bot) withdraw(client *Client, t *tourney) error {
 	return err
 }
 
-// leaveTournaments withdraws from every tournament the bot joined (pausing
-// in a started Arena) and forgets them all: on disconnecting.
+// leaveTournaments withdraws from the tournaments the bot joined that
+// would pair it while it is away (pausing in a started Arena) and forgets
+// them all: on disconnecting. Arenas not started yet are kept: Lichess pairs
+// a bot in an Arena only while it asks (pairMeAsap), and joining one again
+// after leaving it counts toward Lichess's limit on joins (8 an hour, 30 a
+// day, a team's tournament counting 2), which restarting the app would
+// otherwise use up. The next connection finds them joined.
 func (b *Bot) leaveTournaments() {
 	b.mu.Lock()
 	client := b.client
 	var joined []*tourney
 	for _, t := range b.tourneys {
-		if t.joined {
+		if t.joined && (t.kind != "arena" || t.started) {
 			joined = append(joined, t)
 		}
 	}
@@ -367,7 +379,15 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 					continue
 				}
 				reads++
-				var full arenaInfo
+				// Only these fields: the Arena in full is shaped unlike the
+				// lists (variant a string, startsAt a date), so it is not
+				// read as an arenaInfo.
+				var full struct {
+					BotsAllowed *bool `json:"botsAllowed"`
+					Me          *struct {
+						Withdraw bool `json:"withdraw"`
+					} `json:"me"`
+				}
 				cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 				err := client.call(cctx, "GET", "/api/tournament/"+url.PathEscape(a.ID), nil, &full)
 				cancel()
@@ -402,6 +422,7 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		t.seen = false
 	}
 	var join []*tourney
+	now := time.Now()
 	for id, f := range found {
 		t := b.tourneys[id]
 		if t == nil {
@@ -415,7 +436,7 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 			t.startsAt, t.finishesAt = f.startsAt, f.finishesAt
 		}
 		t.seen = true
-		if b.cfg.Tournaments && !t.joined && !t.left && time.Now().After(t.retryAt) {
+		if b.cfg.Tournaments && !t.joined && !t.left && now.After(t.retryAt) && startsSoon(t.started, t.startsAt, now) {
 			join = append(join, t)
 		}
 	}
@@ -440,6 +461,12 @@ func (b *Bot) scanTournaments(ctx context.Context, gen int) {
 		b.joinTournament(ctx, gen, client, t, true)
 	}
 	b.emit()
+}
+
+// startsSoon says whether a tournament is under way or starts within
+// tourneyJoinAhead (or its start is not known).
+func startsSoon(started bool, at time.Time, now time.Time) bool {
+	return started || at.IsZero() || at.UnixMilli() <= 0 || at.Before(now.Add(tourneyJoinAhead))
 }
 
 // botTeams lists the teams the bot belongs to.

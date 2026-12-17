@@ -43,7 +43,8 @@ const emSave = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v));
 const emSig = (e) => JSON.stringify([e.path ?? e.base ?? e.id, e.args ?? []]);
 function healthOf(e) {
   const h = emLoad(EM_HEALTH_KEY)[e.id];
-  return h && h.sig === emSig(e) ? h : null;
+  // A pass saved without the option list is no full check: check it again.
+  return h && h.sig === emSig(e) && (!h.ok || Array.isArray(h.options)) ? h : null;
 }
 function setHealth(e, h) {
   const all = emLoad(EM_HEALTH_KEY);
@@ -1379,8 +1380,6 @@ $('#engine-add').onclick = async () => {
       $('#engine-filter').value = '';
       em.chip = 'all';
       em.tab = 'overview';
-      const now = engines.find((e) => e.id === added.engine.id);
-      if (now && !added.error) setHealth(now, { ok: true, name: added.engine.name });
     }
     renderEngineList();
     if (added?.engine) selectEngine(added.engine.id, { focus: false });

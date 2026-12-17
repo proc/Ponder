@@ -229,3 +229,74 @@ func TestDrawOfferCanBeAnsweredByHand(t *testing.T) {
 		t.Errorf("result %s, offer %q", g.Result, g.DrawOffer)
 	}
 }
+
+// raceClocks plays plies moves from the given clocks, white's (the engine's)
+// costing wCost and black's bCost, noting each update as onState does.
+func raceClocks(r *runner, wtime, btime, wCost, bCost, inc int64, plies int) {
+	st := GameState{WTime: wtime, BTime: btime, WInc: inc, BInc: inc}
+	r.noteClocksLocked(st, 0)
+	for p := 1; p <= plies; p++ {
+		if p%2 == 1 {
+			st.WTime -= wCost
+		} else {
+			st.BTime -= bCost
+		}
+		r.noteClocksLocked(st, p)
+	}
+	r.state = st
+}
+
+// The game it was made for: 30+0, a tablebase draw from move 91, and the
+// engine paying 200 ms a move to Lichess against the opponent's 135, which
+// lost on time at move 128 with the engine moving in 5 ms.
+func TestDrawOfferWhenLosingOnTime(t *testing.T) {
+	const rookPawn = "8/8/8/6k1/6p1/r7/8/6KR w - - 0 1"
+	const bareKing = "8/8/8/6k1/8/8/6P1/6KR w - - 0 1"
+	onTime := DrawOffer{OnTime: true}
+	for _, tc := range []struct {
+		name         string
+		d            DrawOffer
+		fen          string
+		wtime, btime int64 // after the moves played
+		inc          int64
+		plies        int
+		cp           int
+		want         bool
+	}{
+		{"losing the race", onTime, rookPawn, 4000, 4500, 0, 30, 0, true},
+		{"losing the race, other draw rules on", DrawOffer{Enabled: true, Score: 0, Moves: 1, Pieces: 2, OnTime: true}, rookPawn, 4000, 4500, 0, 30, 0, true},
+		{"switched off", DrawOffer{}, rookPawn, 4000, 4500, 0, 30, 0, false},
+		{"plenty of moves left", onTime, rookPawn, 20000, 20000, 0, 30, 0, false},
+		{"they run out too", onTime, rookPawn, 4000, 3000, 0, 30, 0, false},
+		{"winning on the board", onTime, rookPawn, 4000, 4500, 0, 30, 500, false},
+		{"opponent cannot mate", onTime, bareKing, 4000, 4500, 0, 30, 0, false},
+		{"with increment", onTime, rookPawn, 4000, 4500, 1000, 30, 0, false},
+		{"too few moves to tell", onTime, rookPawn, 4000, 4500, 0, 6, 0, false},
+	} {
+		r := drawRunner(t, tc.d, tc.fen)
+		wMoves, bMoves := int64((tc.plies+1)/2), int64(tc.plies/2)
+		raceClocks(r, tc.wtime+200*wMoves, tc.btime+135*bMoves, 200, 135, tc.inc, tc.plies)
+		if r.state.WTime != tc.wtime || r.state.BTime != tc.btime {
+			t.Fatalf("%s: clocks %d %d", tc.name, r.state.WTime, r.state.BTime)
+		}
+		if got := choose(r, tc.cp); got != tc.want {
+			t.Errorf("%s: offer %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The paces count each side's moves once, however many updates show them.
+func TestRacePaceFromUpdates(t *testing.T) {
+	r := drawRunner(t, DrawOffer{OnTime: true}, chess.StartFEN)
+	raceClocks(r, 30000, 30000, 250, 100, 0, 24)
+	r.noteClocksLocked(r.state, 24) // the same update again
+	if p, ok := r.paceLocked(0); !ok || p != 250 {
+		t.Errorf("white's pace %v %v, want 250", p, ok)
+	}
+	if p, ok := r.paceLocked(1); !ok || p != 100 {
+		t.Errorf("black's pace %v %v, want 100", p, ok)
+	}
+	if len(r.clocks[0]) != raceWindow+1 {
+		t.Errorf("kept %d marks, want %d", len(r.clocks[0]), raceWindow+1)
+	}
+}

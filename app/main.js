@@ -792,8 +792,9 @@ const LICHESS_DEFAULTS = {
   // When the engine offers or accepts a draw (as lichess-bot's
   // offer_draw_* options): its score within `score` centipawns of zero for
   // `moves` of its moves in a row with at most `pieces` pieces on the board,
-  // or a position the Lichess tablebase calls a draw.
-  draw: { enabled: true, score: 0, egtbZero: true, moves: 10, pieces: 10 },
+  // or a position the Lichess tablebase calls a draw. onTime: also (even
+  // with enabled off) when losing the race on a clock without increment.
+  draw: { enabled: true, score: 0, egtbZero: true, moves: 10, pieces: 10, onTime: false },
   greeting: {
     hello: "Hi! I'm {me}. Good luck!",
     goodbye: 'Good game!',
@@ -1328,7 +1329,7 @@ ipcMain.handle('lichess:save', async (_e, patch) => {
   if (patch.draw && typeof patch.draw === 'object') {
     const d = { ...settings.draw };
     const whole = (v, lo, hi, fallback) => (Number.isFinite(Number(v)) && v !== '' ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : fallback);
-    for (const k of ['enabled', 'egtbZero']) if (k in patch.draw) d[k] = Boolean(patch.draw[k]);
+    for (const k of ['enabled', 'egtbZero', 'onTime']) if (k in patch.draw) d[k] = Boolean(patch.draw[k]);
     if ('score' in patch.draw) d.score = whole(patch.draw.score, 0, 1000, d.score);
     if ('moves' in patch.draw) d.moves = whole(patch.draw.moves, 1, 100, d.moves);
     if ('pieces' in patch.draw) d.pieces = whole(patch.draw.pieces, 2, 32, d.pieces);

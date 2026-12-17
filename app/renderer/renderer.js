@@ -2757,6 +2757,7 @@ function applyState(next) {
   else if (next.moves.length < (prev?.moves.length ?? 0)) engineScores.length = next.moves.length + 1; // takeback
   // A Lichess game is shown from your engine's side.
   if (newGame && next.external) flipped = next.external.side === 'black';
+  window.bookNote?.state(next, newGame);
   if (prev) playStateSounds(prev, next, newGame);
   window.engineViz?.state(prev, next, newGame);
   syncKeepAwake();
@@ -2864,6 +2865,10 @@ api.onEvent((event, data) => {
       scheduleMoveScores();
     }
   } else if (event === 'engineTelemetry') {
+    // A move played from an opening book: the plate on the board says so,
+    // and it is no search, so nothing else takes it.
+    window.bookNote?.telemetry(data);
+    if (data?.kind === 'book') return;
     // An engine's search in detail (Esper's telemetry): for the visualizer,
     // and the time it gives itself for its move, for its window.
     window.engineViz?.telemetry(data);

@@ -77,9 +77,12 @@ During a game that goes over the network, a small plate in a corner of the
 board shows how far the other end is:
 
 - a live Lichess game (your engine's, your own, or one you watch): **Lichess**,
-  the round trip of a TCP handshake with Lichess's server every few seconds
-  (nothing is asked of Lichess), with how much it varies (±) and the share of
-  pings lost; and **Move**, how long the last move sent to Lichess took to be
+  the round trip to Lichess's own server every few seconds (a small request
+  with no token, which Lichess turns down at once), with how much it varies
+  (±) and the share of pings lost. Lichess sits behind Cloudflare, so a plain
+  ping or TCP handshake only reaches the nearest Cloudflare edge, which can be
+  much closer than Lichess's servers in France: this measures the whole way, as
+  a move travels it; and **Move**, how long the last move sent to Lichess took to be
   answered, with the mean over the game;
 - Ponder opened in a browser ([web.md](web.md)): **Ponder**, the round trip
   between the browser and Ponder on the computer, in any game going on.

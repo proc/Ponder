@@ -2,8 +2,8 @@ package lichess
 
 import (
 	"context"
-	"errors"
-	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -62,24 +62,54 @@ func (e *latencyEvents) wait(t *testing.T, n int) NetLatencyView {
 	}
 }
 
-func TestNetLatencyPingsWhileLive(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			c.Close()
+func TestProbeURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                      "https://lichess.org/api/account",
+		"https://lichess.org/":  "https://lichess.org/api/account",
+		"http://localhost:9663": "http://localhost:9663/api/account",
+		"::not a url::":         "https://lichess.org/api/account",
+	} {
+		if got := probeURL(in); got != want {
+			t.Errorf("probeURL(%q) = %q, want %q", in, got, want)
 		}
-	}()
+	}
+}
 
+// The ping is the server's answer time on an open connection, any status.
+func TestRoundTripTimesTheAnswer(t *testing.T) {
+	var paths []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		time.Sleep(40 * time.Millisecond)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	client := &http.Client{}
+	for i := 0; i < 2; i++ {
+		rtt := roundTrip(context.Background(), client, probeURL(srv.URL))
+		if rtt < 40 || rtt > 1000 {
+			t.Fatalf("round trip %.1f ms, want the server's 40 ms", rtt)
+		}
+	}
+	if len(paths) != 2 || paths[0] != netProbePath {
+		t.Fatalf("requests %v", paths)
+	}
+	srv.Close()
+	if rtt := roundTrip(context.Background(), client, probeURL(srv.URL)); rtt != -1 {
+		t.Fatalf("no server: %.1f, want -1", rtt)
+	}
+}
+
+func TestNetLatencyPingsWhileLive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
 	n := newNetLatency()
-	n.Configure(true, 60, "http://"+ln.Addr().String())
+	n.Configure(true, 60, srv.URL)
 	var mu sync.Mutex
 	game, live := "abc", true
 	active := func() (string, bool) { mu.Lock(); defer mu.Unlock(); return game, live }
@@ -116,11 +146,14 @@ func TestNetLatencyPingsWhileLive(t *testing.T) {
 func TestNetLatencyOffMeasuresNothing(t *testing.T) {
 	n := newNetLatency()
 	dialed := make(chan struct{}, 1)
-	n.dial = func(context.Context, string, string) (net.Conn, error) {
-		dialed <- struct{}{}
-		return nil, errors.New("no")
-	}
-	n.Configure(false, 1, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		select {
+		case dialed <- struct{}{}:
+		default:
+		}
+	}))
+	defer srv.Close()
+	n.Configure(false, 1, srv.URL)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go n.Run(ctx, func(string, any) {}, func() (string, bool) { return "g", true })

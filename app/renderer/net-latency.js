@@ -3,7 +3,8 @@
 // the game on it goes over the network.
 //
 // - A live Lichess game (your engine's, your own, or one watched): the
-//   backend pings Lichess's server (a TCP handshake, every few seconds) and
+//   backend pings Lichess's own server (a small request on an open
+//   connection, every few seconds; not Cloudflare's edge in front of it) and
 //   times each move sent there; it sends the "netLatency" event.
 // - Ponder opened in a browser (Settings → Web): the way between this
 //   browser and Ponder on the computer, timed here, for any game going on.
@@ -132,7 +133,7 @@
         parts.push(row('Lichess', r.ping, '', `Round trip to ${host}: ${fmt(r.ping)} (mean ${fmt(r.avg)}, ±${Math.round(r.jitter)} ms, ${Math.round(r.loss)}% lost)` + (r.moves ? `. Last move sent: ${fmt(r.move)}` : '')));
       } else {
         parts.push(row('Lichess', r.ping, `±${Math.round(r.jitter)}${r.loss ? ` · ${Math.round(r.loss)}% lost` : ''}`,
-          `A TCP handshake with ${host} every ${prefs.interval} s: one round trip over the network. ±: how much it varies from one ping to the next. Mean ${fmt(r.avg)} over the last ${r.samples.length}.`));
+          `A request answered by Lichess's own server every ${prefs.interval} s: the round trip a move makes, from here through Cloudflare to Lichess and back. ±: how much it varies from one ping to the next. Mean ${fmt(r.avg)} over the last ${r.samples.length}.`));
         if (r.moves) parts.push(row('Move', r.move, `avg ${fmt(r.moveAvg)}`, `The last move sent to Lichess, from the request going out to Lichess's answer (the network both ways and Lichess's handling). Mean over ${r.moves} move${r.moves === 1 ? '' : 's'} of this game.`));
         parts.push(sparkline(r.samples));
       }

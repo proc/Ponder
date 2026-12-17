@@ -30,7 +30,7 @@ func TestJoinTournaments(t *testing.T) {
 	h.fake.Teams = map[string][]map[string]any{
 		"botclub": {
 			{"id": "swiss1", "name": "Bot Swiss", "system": "swiss", "status": "created", "variant": "standard",
-				"clock": map[string]int{"limit": 300, "increment": 3}, "startsAt": time.Now().Add(time.Hour).Format(time.RFC3339)},
+				"clock": map[string]int{"limit": 300, "increment": 3}, "startsAt": time.Now().Add(30 * time.Minute).Format(time.RFC3339)},
 			{"id": "swiss2", "name": "Crazy Swiss", "system": "swiss", "status": "created", "variant": "crazyhouse",
 				"clock": map[string]int{"limit": 300, "increment": 3}},
 			{"id": "refuser", "name": "Strict Swiss", "system": "swiss", "status": "started", "variant": "standard",
@@ -107,6 +107,82 @@ func TestJoinTournaments(t *testing.T) {
 		}
 		return !s.JoinTournaments && len(s.Tournaments) == 3
 	})
+}
+
+// Tournaments that start far ahead are listed but not joined yet (teams
+// list theirs days ahead, and joining them all would run into Lichess's
+// rate limits); one the bot is in already is listed as joined, so it can
+// be left.
+func TestFarTournamentsWait(t *testing.T) {
+	h := newHarness(t, Policy{MaxGames: 1})
+	h.cfg.Tournaments = true
+	later := time.Now().Add(24 * time.Hour)
+	farArena := func(id string) map[string]any {
+		a := arena(id, 10, true, 180)
+		a["startsAt"], a["finishesAt"] = later.UnixMilli(), later.Add(time.Hour).UnixMilli()
+		return a
+	}
+	soon := arena("soonArena", 10, true, 180)
+	soon["startsAt"] = time.Now().Add(20 * time.Minute).UnixMilli()
+	h.fake.Teams = map[string][]map[string]any{
+		"botclub": {
+			farArena("farArena"), farArena("farIn"), soon,
+			{"id": "farSwiss", "name": "Far Swiss", "system": "swiss", "status": "created", "variant": "standard",
+				"clock": map[string]int{"limit": 300, "increment": 3}, "startsAt": later.Format(time.RFC3339)},
+		},
+	}
+	h.fake.JoinedElsewhere = map[string]bool{"farIn": true}
+	h.connect()
+
+	s := h.waitFor("the tournaments to be listed", func(s Status) bool {
+		return joined(s, "soonArena") && len(s.Tournaments) == 4
+	})
+	for _, id := range []string{"farArena", "farIn", "farSwiss"} {
+		if n := h.fake.JoinCount(id); n != 0 {
+			t.Errorf("joined %s %d times", id, n)
+		}
+	}
+	for _, tv := range s.Tournaments {
+		if want := tv.ID == "soonArena" || tv.ID == "farIn"; tv.Joined != want {
+			t.Errorf("%s: joined %v, want %v", tv.ID, tv.Joined, want)
+		}
+	}
+	if err := h.bot.LeaveTournament("farIn"); err != nil || !h.fake.WasWithdrawn("farIn") {
+		t.Errorf("could not leave farIn: %v", err)
+	}
+}
+
+// Disconnecting leaves started tournaments and Swiss ones, which would
+// pair the bot while it is away, but keeps Arenas not started yet: joining
+// them again would count toward Lichess's limit on joins.
+func TestDisconnectKeepsUpcomingArenas(t *testing.T) {
+	h := newHarness(t, Policy{MaxGames: 1})
+	h.cfg.Tournaments = true
+	upcoming := arena("upcoming", 10, true, 180)
+	upcoming["startsAt"] = time.Now().Add(time.Hour).UnixMilli()
+	h.fake.Arenas = []map[string]any{upcoming, arena("running", 20, true, 180)}
+	h.fake.Teams = map[string][]map[string]any{
+		"botclub": {{"id": "swissA", "name": "Swiss A", "system": "swiss", "status": "created", "variant": "standard",
+			"clock": map[string]int{"limit": 300, "increment": 3}}},
+	}
+	h.connect()
+	h.waitFor("all three joined", func(s Status) bool {
+		return joined(s, "upcoming") && joined(s, "running") && joined(s, "swissA")
+	})
+	h.bot.Disconnect(false)
+	if !h.fake.WasWithdrawn("running") || !h.fake.WasWithdrawn("swissA") {
+		t.Error("did not leave the started Arena and the Swiss")
+	}
+	if h.fake.WasWithdrawn("upcoming") {
+		t.Error("left the Arena that has not started")
+	}
+
+	// Connecting again finds it joined, without joining it again.
+	h.connect()
+	h.waitFor("the upcoming Arena listed as joined", func(s Status) bool { return joined(s, "upcoming") })
+	if n := h.fake.JoinCount("upcoming"); n != 1 {
+		t.Errorf("joined the upcoming Arena %d times", n)
+	}
 }
 
 func joined(s Status, id string) bool {

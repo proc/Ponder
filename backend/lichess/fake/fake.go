@@ -310,6 +310,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for k, v := range a {
 			full[k] = v
 		}
+		// Shaped as Lichess shapes one Arena, unlike its lists: the
+		// variant's key alone, and startsAt as a date.
+		if v, ok := full["variant"].(map[string]string); ok {
+			full["variant"] = v["key"]
+		}
+		if at, ok := full["startsAt"].(int64); ok {
+			full["startsAt"] = time.UnixMilli(at).UTC().Format(time.RFC3339Nano)
+		}
+		delete(full, "status")
+		delete(full, "finishesAt")
 		if s.JoinedElsewhere[parts[2]] || (s.Joins[parts[2]] > 0 && !s.Withdrawn[parts[2]]) {
 			full["me"] = map[string]any{"rank": 1}
 		}

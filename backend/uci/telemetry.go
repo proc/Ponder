@@ -12,8 +12,11 @@ import (
 //	info string esper telemetry {JSON}
 //
 // about every 100 ms while it searches (kind "tick", pondering too) and as
-// each iteration completes (kind "iter"). Engines without the option never
-// send it, and it is turned on only where Ponder shows its visualizer.
+// each iteration completes (kind "iter"). From version 3, a move it plays
+// from an opening book instead of searching comes with a line of kind
+// "book": the move, where it came from and the book's name. Engines without
+// the option never send it, and it is turned on only where Ponder shows its
+// visualizer or the engine's window.
 
 // TelemetryPrefix starts every telemetry line.
 const TelemetryPrefix = "info string esper telemetry "
@@ -24,7 +27,7 @@ const TelemetryOption = "Telemetry"
 // Telemetry is one telemetry line. Fields a later version adds are ignored.
 type Telemetry struct {
 	V         int             `json:"v"`
-	Kind      string          `json:"kind"` // "tick" or "iter"
+	Kind      string          `json:"kind"` // "tick", "iter" or "book"
 	T         int64           `json:"t"`    // ms since the search began
 	Nodes     int64           `json:"nodes"`
 	NPS       int64           `json:"nps"`
@@ -38,6 +41,12 @@ type Telemetry struct {
 	TM        *TimeManagement `json:"tm"`   // nil when the clock is not managing the search
 	// Act: what each thread is doing (version 2 on), thread by thread.
 	Act []ThreadActivity `json:"act"`
+	// Kind "book" (version 3 on): the move played from a book (UCI), where
+	// it came from ("book", "sharp": the book's decisive-openings overlay,
+	// "prep": the engine's own preparation) and the book's name.
+	Move   string `json:"move"`
+	Source string `json:"source"`
+	Book   string `json:"book"`
 }
 
 // ThreadActivity is what a thread was doing as the line was written: the
@@ -113,6 +122,10 @@ func parseTelemetry(line string) (Telemetry, bool) {
 	}
 	var t Telemetry
 	if err := json.Unmarshal([]byte(payload), &t); err != nil || t.V < 1 {
+		return Telemetry{}, false
+	}
+	// A book move without the move is nonsense.
+	if t.Kind == "book" && (t.Move == "" || t.Book == "") {
 		return Telemetry{}, false
 	}
 	// Moves without a name are nonsense; shares are kept within 0..1.

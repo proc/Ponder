@@ -573,6 +573,22 @@ body.board-3d:not(.zen) #net-latency.nl-top-right { top: 3rem; }
 #net-latency .nl-spark path { fill: none; stroke: var(--accent, #2a78d6); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 #net-latency .nl-spark .nl-lost { stroke: var(--nl-poor); stroke-width: 1; vector-effect: non-scaling-stroke; }
 @media (prefers-reduced-motion: reduce) { #net-latency { transition: none; } }
+/* The opening-book plate: an engine is playing from its book, and which
+   (book-note.js). At the top of the board, clear of the latency plate's corners. */
+#book-note {
+  position: absolute; z-index: 4; pointer-events: none; top: 0.4rem; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: baseline; gap: 0.4rem; padding: 0.3rem 0.6rem;
+  border-radius: 0.45rem; background: color-mix(in srgb, var(--panel) 86%, transparent); color: var(--text);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .3), 0 0 0 1px var(--sep); backdrop-filter: blur(4px);
+  font: 600 0.72rem/1.15 var(--font); white-space: nowrap; max-width: calc(100% - 1rem);
+  animation: book-note-in .2s var(--ease);
+}
+#book-note[hidden] { display: none; }
+#book-note b::before { content: "\1F4D6\00A0"; }
+#book-note .bn-name { overflow: hidden; text-overflow: ellipsis; }
+#book-note .bn-move { color: var(--muted); font-weight: 500; }
+@keyframes book-note-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #book-note { animation: none; } }
 @media (prefers-reduced-motion: reduce) { #evalbar .face .mouth, #evalbar .face .brow, #evalbar .face .eye { transition: none; } }
 
 /* Best-move arrow over the board, in square units. */

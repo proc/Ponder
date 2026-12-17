@@ -2,7 +2,10 @@ package lichess
 
 import (
 	"context"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"sync"
 	"time"
@@ -13,8 +16,13 @@ import (
 //
 // Two measures, both from Ponder's side:
 //
-//	ping  a TCP handshake with Lichess's server, every few seconds: one
-//	      network round trip, with nothing asked of Lichess
+//	ping  a small request answered by Lichess's own server, every few
+//	      seconds: from the request going out to the first byte of the
+//	      answer, on a connection already open, so the same way a move goes.
+//	      Lichess is behind Cloudflare: a TCP handshake (or a ping) ends at
+//	      the nearest Cloudflare edge, which can be 20 ms away while
+//	      Lichess's servers in France are 170 ms away, and only the latter
+//	      is what each move costs on the clock.
 //	move  each move sent to Lichess, from the request going out to its answer
 //	      (the network both ways and Lichess's handling of the move)
 //
@@ -44,7 +52,10 @@ const (
 	netWindow       = 30 // pings kept
 	netMoveWindow   = 60 // moves kept per game
 	netDefaultEvery = 5 * time.Second
-	netDialTimeout  = 3 * time.Second
+	netProbeTimeout = 3 * time.Second
+	// The probe's path: no token is sent, so Lichess answers 401 at once,
+	// from its own server (Cloudflare does not cache it).
+	netProbePath = "/api/account"
 )
 
 // NetLatency measures the way to Lichess. Latency is the app's one meter.
@@ -52,23 +63,36 @@ type NetLatency struct {
 	mu       sync.Mutex
 	on       bool
 	interval time.Duration
-	host     string // host:port
+	host     string // host:port, for the overlay
+	url      string // the probe's URL
 	game     string // the game measured now
 	pings    []float64
 	moves    map[string][]float64
 	emit     func(string, any)
 	wake     chan struct{}
-	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
+	client   *http.Client // its own, so its connection stays open between pings
 }
 
 var Latency = newNetLatency()
 
 func newNetLatency() *NetLatency {
-	var d net.Dialer
 	return &NetLatency{
-		on: true, interval: netDefaultEvery, host: "lichess.org:443",
-		moves: map[string][]float64{}, wake: make(chan struct{}, 1), dial: d.DialContext,
+		on: true, interval: netDefaultEvery, host: "lichess.org:443", url: probeURL(""),
+		moves: map[string][]float64{}, wake: make(chan struct{}, 1),
+		client: &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()},
 	}
+}
+
+// probeURL is the URL to ping for a Lichess base URL.
+func probeURL(baseURL string) string {
+	if baseURL == "" {
+		baseURL = DefaultBaseURL
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Hostname() == "" {
+		return DefaultBaseURL + netProbePath
+	}
+	return u.Scheme + "://" + u.Host + netProbePath
 }
 
 // hostPort is the address to ping for a Lichess base URL.
@@ -99,7 +123,7 @@ func (n *NetLatency) Configure(on bool, everySec int, baseURL string) {
 		n.interval = time.Duration(min(max(everySec, 1), 60)) * time.Second
 	}
 	if h := hostPort(baseURL); h != n.host {
-		n.host, n.pings = h, nil
+		n.host, n.url, n.pings = h, probeURL(baseURL), nil
 	}
 	n.mu.Unlock()
 	n.Wake()
@@ -171,20 +195,11 @@ func (n *NetLatency) idle() {
 
 func (n *NetLatency) probe(ctx context.Context, id string) {
 	n.mu.Lock()
-	host, dial := n.host, n.dial
+	target, client := n.url, n.client
 	n.mu.Unlock()
-	dctx, cancel := context.WithTimeout(ctx, netDialTimeout)
-	start := time.Now()
-	conn, err := dial(dctx, "tcp", host)
-	rtt := ms(time.Since(start))
-	cancel()
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		rtt = -1
-	} else {
-		conn.Close()
+	rtt := roundTrip(ctx, client, target)
+	if rtt < 0 && ctx.Err() != nil {
+		return
 	}
 	n.mu.Lock()
 	n.followLocked(id)
@@ -197,6 +212,36 @@ func (n *NetLatency) probe(ctx context.Context, id string) {
 	if emit != nil {
 		emit("netLatency", v)
 	}
+}
+
+// roundTrip times one request to target: from the request written to the
+// first byte of the answer, whatever its status, so that opening a connection
+// (the first ping, or one after the connection was dropped) does not count.
+// -1 when no answer came.
+func roundTrip(ctx context.Context, client *http.Client, target string) float64 {
+	ctx, cancel := context.WithTimeout(ctx, netProbeTimeout)
+	defer cancel()
+	var wrote, first time.Time
+	trace := &httptrace.ClientTrace{
+		WroteRequest:         func(httptrace.WroteRequestInfo) { wrote = time.Now() },
+		GotFirstResponseByte: func() { first = time.Now() },
+	}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), "GET", target, nil)
+	if err != nil {
+		return -1
+	}
+	req.Header.Set("User-Agent", "Ponder (UCI chess GUI)")
+	res, err := client.Do(req)
+	if err != nil {
+		return -1
+	}
+	// Read to the end, so the connection is kept for the next ping.
+	io.Copy(io.Discard, io.LimitReader(res.Body, 64*1024))
+	res.Body.Close()
+	if wrote.IsZero() || first.Before(wrote) {
+		return -1
+	}
+	return ms(first.Sub(wrote))
 }
 
 // noteMove records the round trip of a move sent in game id.

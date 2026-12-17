@@ -1250,6 +1250,8 @@ type runner struct {
 	scores  []int
 	tbAsked map[int]bool
 	tbDraw  map[int]bool
+	// Each side's recent clocks (white, black), for the race on the clock.
+	clocks [2][]clockMark
 	// Moves sent with a draw offer.
 	drawOffers int
 	// Where each move's time goes, for the latency log.
@@ -1643,6 +1645,7 @@ func (r *runner) onState(st GameState) {
 	}
 	if r.play {
 		r.lat.clock(ourClock, ourInc)
+		r.noteClocksLocked(st, len(moves))
 	}
 	if ended && !r.finished {
 		r.finished = true

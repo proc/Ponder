@@ -56,6 +56,7 @@
           <div id="promotion" hidden></div>
           <div id="board-wdl" class="wdl-bar" role="img" hidden><i class="w"></i><i class="d"></i><i class="l"></i></div>
           <div id="net-latency" role="status" aria-label="Network latency" hidden></div>
+          <div id="book-note" role="status" aria-label="Playing from an opening book" hidden></div>
         </div>
       </div>
       <div class="player" id="player-bottom">
@@ -1525,6 +1526,7 @@
             <label class="row" title="Only with this many pieces or fewer on the board, counting kings and pawns.">With at most <span><input type="number" id="ls-draw-pieces" min="2" max="32" step="1"> pieces on the board</span></label>
             <label class="check" title="With seven pieces or fewer, the position is looked up in the Lichess endgame tablebase (tablebase.lichess.ovh) while your engine thinks. A drawn one gets a draw offer whatever the score."><input type="checkbox" id="ls-draw-egtb"> Also when the Lichess tablebase says the position is a draw</label>
           </div>
+          <label class="check" title="In a game without increment, every move costs your engine the way to Lichess and back as well as its thinking, and nothing gives it back. When its clock covers fewer than 30 more moves at its recent pace and the opponent's clearly more at theirs, a long game will be lost on time however fast it plays: then it offers a draw with each move, whatever the position (unless it is winning by 3 pawns, or the opponent could not mate). This works even with draw offers off above."><input type="checkbox" id="ls-draw-ontime"> Offer a draw when losing the race on the clock (no increment)</label>
           <p class="hint ls-draw-foot"><span id="ls-draw-summary"></span> <button type="button" class="small" id="ls-draw-reset">Use the usual rules</button></p>
         </fieldset>
         <fieldset class="ls-greeting" id="ls-greeting">
@@ -1787,6 +1789,7 @@
   <script src="renderer.js"></script>
   <script src="engine-manager.js"></script>
   <script src="engine-viz.js"></script>
+  <script src="book-note.js"></script>
   <script src="web-access.js"></script>
   <script src="voice-parse.js"></script>
   <script src="voice.js"></script>

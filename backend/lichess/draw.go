@@ -27,6 +27,11 @@ type DrawOffer struct {
 	// EGTBZero: also when the Lichess endgame tablebase says the position
 	// is a draw (seven pieces or fewer).
 	EGTBZero bool `json:"egtbZero"`
+	// OnTime: offer a draw when the engine is losing the race on the clock
+	// in a game without increment (see losingOnTimeLocked), whatever the
+	// position. It works on its own: with Enabled off, this is the only time
+	// a draw is offered.
+	OnTime bool `json:"onTime"`
 }
 
 // DefaultTablebaseURL is the Lichess endgame tablebase.
@@ -146,6 +151,9 @@ func (r *runner) offerDrawLocked() bool {
 		r.scores = append(r.scores, score)
 	}
 	d := r.b.cfg.Draw
+	if d.OnTime && r.losingOnTimeLocked() {
+		return true
+	}
 	if !d.Enabled || r.aheadOnTimeLocked() {
 		return false
 	}
@@ -165,4 +173,106 @@ func (r *runner) offerDrawLocked() bool {
 		}
 	}
 	return true
+}
+
+// The clock race. Without increment every move costs some clock that nothing
+// gives back: the thinking, and the way to Lichess and back, which from far
+// away can be 200 ms a move against an opponent's 130. In a long game that
+// goes nowhere (a drawn ending shuffled to and fro) the side whose clock
+// covers fewer moves at its own pace loses on time, however fast its engine
+// plays: a 30 s game was lost so at move 128, in a tablebase draw, with the
+// engine moving in 5 ms. Losing that race, a draw is worth offering.
+const (
+	// The paces are each side's clock cost per move over its last
+	// raceWindow moves, known once it has made raceMinMoves of them.
+	raceWindow   = 12
+	raceMinMoves = 6
+	// The race is lost when the engine's clock covers fewer than
+	// raceMovesLeft more moves at its pace, and the opponent's covers at
+	// least raceMargin more than that at theirs.
+	raceMovesLeft = 30
+	raceMargin    = 5
+	// Winning by more than this (centipawns, the engine's own score) the
+	// game may well be won on the board before the clock runs out.
+	raceWinning = 300
+)
+
+// clockMark is a side's clock in an update, and how many moves it had made.
+type clockMark struct {
+	moves int
+	ms    int64
+}
+
+// noteClocksLocked keeps the clocks of an update, for the paces. Only games
+// with a clock and no increment are raced.
+func (r *runner) noteClocksLocked(st GameState, plies int) {
+	if st.WInc > 0 || st.BInc > 0 || (st.WTime <= 0 && st.BTime <= 0) {
+		return
+	}
+	for side, ms := range [2]int64{st.WTime, st.BTime} {
+		made := (plies + 1 - side) / 2 // white's moves, then black's
+		marks := r.clocks[side]
+		if k := len(marks); k > 0 && marks[k-1].moves >= made {
+			continue // no move of this side's since
+		}
+		marks = append(marks, clockMark{made, ms})
+		if len(marks) > raceWindow+1 {
+			marks = marks[len(marks)-raceWindow-1:]
+		}
+		r.clocks[side] = marks
+	}
+}
+
+// paceLocked is what a move has cost side's clock lately, in ms, and false
+// while it has made too few moves to tell.
+func (r *runner) paceLocked(side int) (float64, bool) {
+	marks := r.clocks[side]
+	if len(marks) < 2 {
+		return 0, false
+	}
+	first, last := marks[0], marks[len(marks)-1]
+	n := last.moves - first.moves
+	if n < raceMinMoves {
+		return 0, false
+	}
+	return max(float64(first.ms-last.ms)/float64(n), 1), true
+}
+
+// losingOnTimeLocked reports whether, in a game without increment, the
+// engine is losing the race on the clock: few moves left at its pace, and
+// clearly more at the opponent's. Not when the opponent cannot mate (running
+// out of time is then a draw anyway), nor when the engine is winning well.
+func (r *runner) losingOnTimeLocked() bool {
+	st := r.state
+	if st.WInc > 0 || st.BInc > 0 || (st.WTime <= 0 && st.BTime <= 0) {
+		return false
+	}
+	us, them := 0, 1
+	mine, theirs := st.WTime, st.BTime
+	if r.color == chess.Black {
+		us, them = 1, 0
+		mine, theirs = theirs, mine
+	}
+	theirColor := chess.Black
+	if r.color == chess.Black {
+		theirColor = chess.White
+	}
+	if !r.pos.CanMate(theirColor) {
+		return false
+	}
+	if k := len(r.scores); k > 0 && r.scores[k-1] > raceWinning {
+		return false
+	}
+	ourPace, ok1 := r.paceLocked(us)
+	theirPace, ok2 := r.paceLocked(them)
+	if !ok1 || !ok2 {
+		return false
+	}
+	// The engine's clock has been running since the update while it thought.
+	if !r.stateAt.IsZero() {
+		mine -= time.Since(r.stateAt).Milliseconds()
+	}
+	ourLeft := float64(max(mine, 0)) / ourPace
+	theirLeft := float64(theirs) / theirPace
+	return ourLeft < raceMovesLeft && theirLeft >= ourLeft+raceMargin
 }

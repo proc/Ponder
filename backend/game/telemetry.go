@@ -14,7 +14,7 @@ type EngineTelemetry struct {
 	Side      string              `json:"side"`
 	Ply       int                 `json:"ply"`
 	Pondering bool                `json:"pondering,omitempty"`
-	Kind      string              `json:"kind"` // "tick" or "iter"
+	Kind      string              `json:"kind"` // "tick", "iter" or "book"
 	T         int64               `json:"t"`    // ms since the search began
 	Nodes     int64               `json:"nodes"`
 	NPS       int64               `json:"nps"`
@@ -27,6 +27,11 @@ type EngineTelemetry struct {
 	TM        *uci.TimeManagement `json:"tm"`
 	// Act: what each thread is doing, when the engine says.
 	Act []ThreadAct `json:"act,omitempty"`
+	// Kind "book": the move played from an opening book (SAN), where it
+	// came from ("book", "sharp" or "prep") and the book's name.
+	Move   string `json:"move,omitempty"`
+	Source string `json:"source,omitempty"`
+	Book   string `json:"book,omitempty"`
 }
 
 // ThreadAct is what a thread is doing: the line it is down from the root,
@@ -93,6 +98,9 @@ func NewEngineTelemetry(side chess.Color, ply int, pondering bool, t uci.Telemet
 	}
 	if t.Best != "" {
 		out.Best = san(t.Best)
+	}
+	if t.Kind == "book" {
+		out.Move, out.Source, out.Book = san(t.Move), t.Source, t.Book
 	}
 	for _, r := range t.Root {
 		rm := RootMove{SAN: san(r.Move), UCI: r.Move, Effort: r.Effort}

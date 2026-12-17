@@ -174,6 +174,7 @@ function lichessStatus(next) {
   // The answer to a challenge sent: declined (with the reason), or none.
   if (next.message && next.message !== prev.message && challengeNews(next.message)) notify(next.message, { title: 'Challenge', kind: 'warn' });
   window.trackChallenges?.('engine', prev, next);
+  addChallengers(prev, next);
   renderLichess();
   renderWatchStrip();
   renderChallengePop();
@@ -1219,6 +1220,7 @@ function fillDraw(d) {
   $('#ls-draw-moves').value = d.moves ?? 10;
   $('#ls-draw-pieces').value = d.pieces ?? 10;
   $('#ls-draw-egtb').checked = Boolean(d.egtbZero);
+  $('#ls-draw-ontime').checked = Boolean(d.onTime);
   renderDraw();
 }
 
@@ -1229,6 +1231,7 @@ function drawPatch() {
     moves: $('#ls-draw-moves').value,
     pieces: $('#ls-draw-pieces').value,
     egtbZero: $('#ls-draw-egtb').checked,
+    onTime: $('#ls-draw-ontime').checked,
   };
 }
 
@@ -1244,6 +1247,7 @@ function renderDraw() {
     text = `A draw is offered or accepted once the score was ${close} for ${moves} ${moves === 1 ? 'move' : 'moves'} in a row with ${pieces} or fewer pieces left`
       + (d.egtbZero ? ', or at once in a tablebase draw.' : '.');
   }
+  if (d.onTime) text += ' Without increment, a draw is also offered when it is losing the race on the clock.';
   $('#ls-draw-summary').textContent = text;
 }
 
@@ -1857,6 +1861,8 @@ const ob = {
   mark: { engine: null, you: null }, // the bot just challenged, until the status names it
   loading: false,
   timer: null,
+  challengers: new Map(), // id → profile of the bots that challenged, kept across reloads
+  fetching: new Set(),    // ids being looked up
 };
 const OB_SPEEDS = ['bullet', 'blitz', 'rapid', 'classical'];
 const OB_SHORT = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', classical: 'Classical' };
@@ -1882,6 +1888,9 @@ async function loadOnlineBots() {
   $('#lx-online-load').disabled = false;
   $('#lx-online-load').textContent = 'Refresh';
   if (!Array.isArray(bots)) return;
+  // Bots that challenged since stay listed, even when Lichess left them out.
+  const listed = new Set(bots.map((b) => b.id));
+  for (const [id, b] of ob.challengers) if (!listed.has(id)) bots.push(b);
   ob.bots = bots;
   ob.shown = 50;
   // The username boxes offer the same bots.
@@ -1894,6 +1903,39 @@ async function loadOnlineBots() {
   ob.timer = setInterval(() => {
     if (!$('#pane-lichess').hidden && document.visibilityState === 'visible') refreshBotStatus();
   }, 20000);
+}
+
+// A bot that challenges your engine or you joins the list: Lichess lists at
+// most so many bots, and the list is only as new as its last load.
+function addChallengers(prev, next) {
+  const before = new Set((prev.incoming ?? []).map((c) => c.id));
+  for (const c of next.incoming ?? []) {
+    if (before.has(c.id) || c.title !== 'BOT' || !c.user) continue;
+    const id = c.user.toLowerCase();
+    if (ob.challengers.has(id) || ob.fetching.has(id) || ob.bots?.some((b) => b.id === id)) continue;
+    addChallenger(c.user);
+  }
+}
+
+async function addChallenger(name) {
+  const id = name.toLowerCase();
+  ob.fetching.add(id);
+  try {
+    lx.settings ??= await api.lichess.settings();
+    const baseUrl = lx.settings?.baseUrl ?? 'https://lichess.org';
+    const info = await api.backend('lichessPlayers', { baseUrl, users: [name] });
+    const b = info?.players?.[name]?.profile;
+    if (!b?.id || b.title !== 'BOT') return;
+    ob.challengers.set(b.id, b);
+    if (!Array.isArray(ob.bots) || ob.bots.some((x) => x.id === b.id)) return;
+    ob.bots.push(b);
+    lx.bots = ob.bots;
+    $('#lx-bots').append(el('option', { value: obName(b) }));
+    renderOnlineBots();
+    refreshBotStatus();
+  } catch { /* the challenge still shows; the list is a bonus */ } finally {
+    ob.fetching.delete(id);
+  }
 }
 
 async function refreshBotStatus() {
@@ -2186,6 +2228,7 @@ function lichessAccountStatus(next) {
   if ([...offers(next)].some((o) => !had.has(o))) sounds.play('challenge');
   if (next.message && next.message !== prev.message && challengeNews(next.message)) notify(next.message, { title: 'Challenge', kind: 'warn' });
   window.trackChallenges?.('you', prev, next);
+  addChallengers(prev, next);
   renderMe();
   renderChallengePop();
   if (ob.bots) renderOnlineBots(); // Play needs you signed in

@@ -148,3 +148,12 @@ func TestTelemetryThreads(t *testing.T) {
 		t.Fatalf("thread 4: %+v", a[3])
 	}
 }
+
+func TestNewEngineTelemetryBook(t *testing.T) {
+	tl := uci.Telemetry{V: 3, Kind: "book", Move: "g1f3", Source: "prep", Book: "esper-prep"}
+	pos, _ := chess.ParseFEN(chess.StartFEN)
+	out := NewEngineTelemetry(chess.White, 0, false, tl, pos)
+	if out.Kind != "book" || out.Move != "Nf3" || out.Source != "prep" || out.Book != "esper-prep" {
+		t.Fatalf("book telemetry: %+v", out)
+	}
+}
